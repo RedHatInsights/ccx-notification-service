@@ -52,6 +52,35 @@ via `ACG_CONFIG` environment variable:
 export ACG_CONFIG="clowder_config.json"
 ```
 
+## Aggregator storage configuration
+
+Connection to the aggregator database, used to read the rules disabled by
+customers (`cluster_rule_toggle` and `rule_disable` tables), is in section
+`[aggregator_storage]` in configuration file. It has the same keys as
+`[storage]`:
+
+```toml
+[aggregator_storage]
+db_driver = "postgres"
+pg_username = "postgres"
+pg_password = "postgres"
+pg_host = "localhost"
+pg_port = 5432
+pg_db_name = "aggregator"
+pg_params = "sslmode=disable"
+log_sql_queries = true
+```
+
+The environment variables use the `CCX_NOTIFICATION_SERVICE__AGGREGATOR_STORAGE__`
+prefix.
+
+The aggregator database is not used with `--ignore-disabled-rules`. Otherwise
+it is required: if the disabled rules can't be read, the service exits before
+processing any cluster.
+
+In Clowder environments the credentials are read from a Secret, see
+[Clowder configuration](clowder.md).
+
 ## Kafka Broker configuration
 
 Kafka Broker configuration that is used to communicate with Notification backend is in section `[kafka_broker]` in configuration file
