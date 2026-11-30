@@ -185,7 +185,9 @@ The service is deployed via Clowder on OpenShift. The `deploy/clowdapp.yaml` def
 - **`to-notification-backend`** — sends notifications via Kafka to the notifications backend
 - **`to-service-log`** — sends entries to the OCM ServiceLog API
 
-Both run `./ccx-notification-service --instant-reports --verbose` with different environment variable configurations (one enables Kafka, the other enables ServiceLog). The database is shared with `ccx-notification-writer` via the Clowder `sharedDbAppName` mechanism.
+Both run `./ccx-notification-service --instant-reports --verbose --ignore-disabled-rules` with different environment variable configurations (one enables Kafka, the other enables ServiceLog). The notification database is shared with `ccx-notification-writer` via the Clowder `sharedDbAppName` mechanism.
+
+Clowder provides only one database per ClowdApp, so the aggregator database credentials are read directly from a Secret (`AGGREGATOR_DB_SECRET_NAME`, keys `db.host`, `db.port`, `db.name`, `db.user`, `db.password`) into `CCX_NOTIFICATION_SERVICE__AGGREGATOR_STORAGE__*`. In stage and prod it is `ccx-data-pipeline-db`, created by app-interface for the aggregator RDS instance. In ephemeral it is `ccx-insights-results-db`, created by Clowder and set in the app-interface ephemeral target. The references are optional, so a missing Secret doesn't block the CronJobs, only the aggregator connection fails. The connection reuses `PG_PARAMS` and adds `default_transaction_read_only=on`, `application_name=ccx-notification-service` and `connect_timeout=30`.
 
 ## CI/CD
 
