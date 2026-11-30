@@ -192,8 +192,10 @@ Clowder provides only one database per ClowdApp, so the aggregator database cred
 ## CI/CD
 
 - **GitHub Actions** (`.github/workflows/`): Go tests with coverage, linters, BDD tests, auto-merge for bot PRs, GitHub Pages generation
-- **Konflux/Tekton** (`.tekton/`): Container image builds on pull requests and pushes
+- **Konflux/Tekton** (`.tekton/`): Container image builds on pull requests and pushes, IQE tests in an ephemeral environment on pull requests
 - **Pre-commit hooks** (`.pre-commit-config.yaml`): End-of-file fixes, trailing whitespace, JSON/TOML/YAML validation, shellcheck, golangci-lint, ABC metrics, Go version consistency, Ruff (Python), Renovate config validation
+
+See `docs/ci.md` for the details and the list of required checks.
 
 ## Code Conventions
 

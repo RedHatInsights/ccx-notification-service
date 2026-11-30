@@ -147,7 +147,7 @@ Please look at [DoD.md](DoD.md) document for definition of done for new features
 
 ## Testing
 
-Tests and their configuration are described [in this document](https://redhatinsights.github.io/ccx-notification-service/testing.html).
+Tests and their configuration are described [in this document](https://redhatinsights.github.io/ccx-notification-service/testing.html). The checks that run on pull requests are described in [docs/ci.md](docs/ci.md).
 
 ## BDD tests
 
