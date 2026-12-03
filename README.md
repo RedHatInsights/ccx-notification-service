@@ -34,9 +34,9 @@ CCX Notification Service
 
 ## Description
 
-The purpose of this service is to send automatic email notifications and ServiceLog events to users about new issues found in their OpenShift clusters. It runs as two cronjobs, every fifteen minutes in production.
+The purpose of this service is to notify users about new issues found in their OpenShift clusters, through console.redhat.com notifications and ServiceLog. It runs as two cronjobs, every 15 minutes in production.
 
-The first cronjob sends events to the configured Kafka topic, and the [notifications-backend](https://github.com/RedHatInsights/notifications-backend) turns them into email notifications. It sends one message per cluster, listing all the new issues with total risk moderate, important or critical (`totalRisk >= 2`). Rule tags are not checked, so managed (`osd_customer`) rules are included too.
+The first cronjob sends events to the configured Kafka topic, and the [notifications-backend](https://github.com/RedHatInsights/notifications-backend) delivers them the way the customer's organization set it up in console.redhat.com: by email, in the notification drawer (the bell icon in the console header), or through an integration like Slack. See [docs/event_targets.md](docs/event_targets.md#how-customers-get-the-notifications) for the details. It sends one message per cluster, listing all the new issues with total risk moderate, important or critical (`totalRisk >= 2`). Rule tags are not checked, so managed (`osd_customer`) rules are included too.
 
 The second cronjob creates ServiceLog entries, which are shown in the "Cluster History" tab of the cluster on console.redhat.com. It only sends the new issues of managed rules (tagged `osd_customer`), with any total risk. It doesn't check whether the cluster itself is managed.
 
