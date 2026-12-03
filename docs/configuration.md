@@ -111,11 +111,11 @@ tags = []
 - `security_protocol` is used by client to connect to Kafka broker by using selected protocol
 - `cert_path`, `sasl_mechanism`, `sasl_username` and `sasl_password` are used to connect to Kafka (these options are not needed for local deployment, for example)
 - `timeout` is a time used as a timeout when publishing messages to Kafka broker
-- `likelihood_threshold`,`impact_threshold`, `severity_threshold` and `total_risk_threshold` are values which can be used in `event_filter` for filtering messages sent to Service Log
-- `event_filter` is a condition string used to determine which messages will be sent to Service Log
+- `likelihood_threshold`,`impact_threshold`, `severity_threshold` and `total_risk_threshold` are values which can be used in `event_filter` for filtering messages sent to Notification backend
+- `event_filter` is a condition string used to determine which messages will be sent to Notification backend
 - `cooldown` specifies the minimum time between repeated notifications for the same issue on the same cluster. The value is used directly as a PostgreSQL interval (e.g. `"24 hours"`, `"1 week"`).
 - `tag_filter_enabled` is set to `true` if filtering by rule tag should be performed
-- `tags` contains a list of tags used by filter (if enabled). Empty list is supported.
+- `tags` contains a list of tags used by filter (if enabled). A rule has to have all of them. Empty list is supported.
 
 **Note:** Only one of `kafka_broker` or `service_log` can be enabled at a time. The service will refuse to start if both are enabled.
 
@@ -140,7 +140,7 @@ total_risk_threshold = 0
 cooldown = "1 week"
 event_filter = "totalRisk >= totalRiskThreshold"
 rule_details_uri = "https://console.redhat.com/openshift/insights/advisor/recommendations/{module}|{error_key}"
-tag_filter_enabled = false
+tag_filter_enabled = true
 tags = ["osd_customer"]
 ```
 
@@ -156,7 +156,7 @@ tags = ["osd_customer"]
 - `rule_details_uri` URI to a page with detailed information about rule. Please note that it is not a true URI, but a template to be interpolated with real module name and error key
 - `cooldown` specifies the minimum time between repeated notifications for the same issue on the same cluster. Same format as the Kafka broker cooldown.
 - `tag_filter_enabled` is set to `true` if filtering by rule tag should be performed
-- `tags` contains a list of tags used by filter (if enabled). Empty list is supported.
+- `tags` contains a list of tags used by filter (if enabled). A rule has to have all of them. Empty list is supported.
 
 Please note that for correct functionality of Service Log integration, `dependencies` configuration should be also present.
 
@@ -168,13 +168,13 @@ Dependencies configuration is in section `[dependencies]` in configuration file
 [dependencies]
 content_server = "localhost:8082" #provide in deployment env or as secret
 content_endpoint = "/api/v1/content" #provide in deployment env or as secret
-template_renderer_server = "localhost:8083" #provide in deployment env or as secret
+template_renderer_server = "http://localhost:8083" #provide in deployment env or as secret
 template_renderer_endpoint = "/v1/rendered_reports" #provide in deployment env or as secret
 ```
 
 - `content_server` is an address of the [Content service API](https://github.com/RedHatInsights/insights-content-service)
 - `content_endpoint` is a REST API path to for retrieval of rule content
-- `template_renderer_server` is an address of the Content template renderer
+- `template_renderer_server` is the URL of the Content template renderer, including the scheme (`http://...`)
 - `template_renderer_endpoint` is a REST API path for rendering content templates based on report details
 
 ## Processing configuration
