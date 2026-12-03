@@ -72,7 +72,7 @@ like:
 
 ```json
 {
-    "severity": "Info",
+    "severity": "Low",
     "service_name": "Insights",
     "username": "Insights",
     "cluster_uuid": "d484b150-3106-4d6a-96b4-e03c327a2f66",
@@ -84,16 +84,7 @@ like:
 }
 ```
 
-The severity field is set using a 1-1 relationship with the calculated total risk
-of the processed issues. The equivalence between our severity levels and the service
-log severity levels is as follows:
-
-```
-Critical - Critical
-Important - Major
-Moderate - Warning
-Low - Info
-```
+The severity field is set from the total risk of the issue, using the same labels: `Low`, `Moderate`, `Important` and `Critical`. Before the OCM Service Log migration in 2026, the API used `Info`, `Warning`, `Major` and `Critical` instead.
 
 ### Formats and styles in description field
 
@@ -122,7 +113,7 @@ to use it.
     last_name       string
     service_name    string
     severity        stringEnum:
-                    [ Info, Warning, Major, Critical ]
+                    [ Low, Moderate, Important, Critical ]
     subscription_id string
     summary         string
     Timestamp       string($date-time)
@@ -148,7 +139,7 @@ to use it.
   "internal_only": false,
   "last_name": "string",
   "service_name": "string",
-  "severity": "Info",
+  "severity": "Low",
   "subscription_id": "string",
   "summary": "string",
   "timestamp": "2022-07-11T16:44:27.146Z",
@@ -172,6 +163,6 @@ the following subset of fields (each entry is associated with a single report):
 - `cluster_uuid` is set to UUID of the cluster related to the report associated with created entry
 - `created_by` is set to the value of `created_by` from the service_log configuration
 - `username` is set to the value of `username` from the service_log configuration
-- `severity` is mapped from the rule's total risk using the mapping described above (Low=Info, Moderate=Warning, Important=Major, Critical=Critical)
+- `severity` is set from the rule's total risk (`Low`, `Moderate`, `Important` or `Critical`)
 
 More information about the [template renderer can be found here](template_renderer.md)).

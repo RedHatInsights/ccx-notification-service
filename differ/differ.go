@@ -122,7 +122,7 @@ const (
 	destinationNotSet             = "No known event destination configured. Aborting."
 	onlyOneDestinationAllowed     = "Only one integration should be enabled (Kafka / Service log. Review your config."
 	configurationProblem          = "Configuration problem"
-	noEquivalentSeverityMessage   = "No Service log severity defined for given total risk. Creating event with Info severity"
+	noEquivalentSeverityMessage   = "No Service log severity defined for given total risk. Creating event with Low severity"
 	aggregatorDBConnectionMessage = "Connecting to aggregator database to fetch disabled rules"
 	aggregatorDBClosedMessage     = "Aggregator database connection closed"
 	aggregatorDBSkippedMessage    = "Skipping aggregator DB connection (--ignore-disabled-rules is set)"
