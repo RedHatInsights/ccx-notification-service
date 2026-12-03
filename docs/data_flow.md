@@ -16,7 +16,8 @@ The "end-to-end" data flow is described there (including Notification Writer ser
 1. That results are consumed by `ccx-notification-writer` service.
 1. `ccx-notification-writer` service stores insights results into AWS RDS database into `new_reports` table.
 1. Content of that table is consumed by `ccx-notification-service` periodically.
-1. Newest results from `new_reports` table is compared with results stored in `reported` table. The records used for the comparison depend on the configured cool down time.
+1. The issues in the newest report are filtered. Rules disabled by the customer are skipped (unless the service runs with `--ignore-disabled-rules`), then the total risk and tag filters of the target are applied, see [Event targets](event_targets.md#which-issues-are-sent).
+1. The remaining issues are compared with the results stored in `reported` table. The records used for the comparison depend on the configured cool down time.
 1. If changes (new issues) have been found, they are sent to one of two targets depending on the deployment configuration (only one can be active at a time):
    - **Kafka**: a notification message is sent to the `platform.notifications.ingress` topic. The expected format of the message can be found in the [Action schema](https://github.com/RedHatInsights/insights-schemas-java/blob/master/insights-notification-schemas-java/src/main/resources/schemas/Action.json)
    - **Service Log**: issues are sent via REST API. Because Service Log accepts description and content in Markdown, issues are "rendered" first by [Insights Content Template Renderer](https://github.com/RedHatInsights/insights-content-template-renderer). To use the Service Log API, the `ccx-notification-service` uses the credentials stored in [vault](https://vault.devshift.net/ui/vault/secrets/insights/show/secrets/insights-prod/ccx-data-pipeline-prod/ccx-notification-service-auth).
@@ -39,7 +40,7 @@ The value expected in the configuration is a string that respects the format of 
 
 ### Data flow of the notification service without cool down
 
-See steps 9 to 12 of the [data flow section](#data-flow)
+See steps 9 to 13 of the [data flow section](#data-flow)
 
 ### Data flow of the notification service with cool down
 

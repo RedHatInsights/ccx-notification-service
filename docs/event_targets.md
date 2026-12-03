@@ -9,6 +9,19 @@ Currently two event targets can be configured:
 1. Notification backend via Kafka topic
 1. ServiceLog via REST API
 
+## Which issues are sent
+
+Each target has its own event filter, thresholds and tag filter (see [Configuration](configuration.md)). The total risk of an issue is `(likelihood + impact) / 2`, rounded down, the same way Advisor computes it: 1 is low, 2 moderate, 3 important and 4 critical.
+
+The values used in stage and prod are set in `deploy/clowdapp.yaml`. The notification backend job has no tag filter because `tag_filter_enabled` is `false` in `config.toml`, which is part of the image:
+
+| Target | Total risk | Tags |
+|--------|------------|------|
+| Notification backend | `totalRisk >= 2`, so moderate, important and critical | not checked, managed rules are included |
+| ServiceLog | any (threshold `0`) | only rules tagged `osd_customer` (managed rules) |
+
+Neither target checks whether the cluster itself is managed. On top of that, the rules disabled by the customer are skipped, unless the service runs with `--ignore-disabled-rules`.
+
 
 
 ## Notification backend

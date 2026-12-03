@@ -65,10 +65,7 @@ you should pay attention in the second step described above. The new rules
 to be hit by the archive should contain an error key that is tagged with one
 of the configured tags for the notification.
 
-Please note that those tags are configured [here](https://github.com/RedHatInsights/ccx-notification-service/blob/352bc0b1b26febb2f79b0e82bff4a8ad9dac1ce9/config.toml#L37)
-
-Right now, it only notified about managed (`osd_customer`) tagged rules,
-so you need to pick a rule that contains that tag.
+The tags are set in `deploy/clowdapp.yaml` (`CCX_NOTIFICATION_SERVICE__SERVICE_LOG__TAGS`) and in the `[service_log]` section of `config.toml`. Right now ServiceLog is only sent for managed (`osd_customer`) rules, so you need to pick a rule with that tag. See [Event targets](event_targets.md#which-issues-are-sent).
 
 One way to check it is to run `molodec list` and look for a rule marked as
 "managed" in the command output.

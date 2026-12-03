@@ -117,6 +117,8 @@ tags = []
 - `tag_filter_enabled` is set to `true` if filtering by rule tag should be performed
 - `tags` contains a list of tags used by filter (if enabled). A rule has to have all of them. Empty list is supported.
 
+The values used in stage and prod for both targets are listed in [Event targets](event_targets.md#which-issues-are-sent).
+
 **Note:** Only one of `kafka_broker` or `service_log` can be enabled at a time. The service will refuse to start if both are enabled.
 
 ## Service Log configuration
