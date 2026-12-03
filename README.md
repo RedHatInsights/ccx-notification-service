@@ -126,7 +126,7 @@ List of all available command line options:
 
 ## Database
 
-PostgreSQL database is used as a storage.
+PostgreSQL database is used as a storage. The service also reads the rules disabled by customers from the aggregator database, see [docs/configuration.md](docs/configuration.md#aggregator-storage-configuration).
 
 See the [detailed schema description](https://redhatinsights.github.io/ccx-notification-service/db-description/) for the tables, indexes and keys defined in this database.
 
