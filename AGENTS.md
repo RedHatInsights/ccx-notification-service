@@ -4,7 +4,7 @@
 
 The CCX Notification Service detects new or changed OCP Advisor rule hits and notifies customers about them. It runs as a periodic CronJob (with `--instant-reports --verbose`) on OpenShift, not as a long-running deployment. Two separate CronJobs exist in production: one sends notifications via Kafka (`to-notification-backend`) and the other sends entries to the OCM ServiceLog API (`to-service-log`). Only one target can be active per deployment.
 
-The service reads from the notification database (populated by `ccx-notification-writer` consuming from Kafka), compares new reports against previously reported ones using a cooldown mechanism, and sends notifications only for genuinely new issues that exceed the configured total risk threshold.
+The service reads from the notification database (populated by `ccx-notification-writer` consuming from Kafka), compares new reports against previously reported ones using a cooldown mechanism, and sends notifications only for genuinely new issues that pass the event filter (total risk threshold) and tag filter of the target.
 
 ## Important Notes
 
@@ -177,6 +177,8 @@ Key sections in the config file:
 | `[cloudwatch]` | AWS CloudWatch logging |
 
 Only one of `kafka_broker` or `service_log` can be enabled at a time. The service will refuse to start if both are enabled.
+
+The filter values used in stage and prod are hardcoded in `deploy/clowdapp.yaml`, except the Kafka tag filter, which is off because of `config.toml` in the image. The Kafka (notification backend) job sends issues with `totalRisk >= 2` (moderate, important, critical) and doesn't filter by tags. The ServiceLog job uses threshold `0` (any total risk) but only sends rules tagged `osd_customer` (managed rules). Neither job knows whether a cluster is managed. Total risk is `(likelihood + impact) / 2`, rounded down, the same as in Advisor. See `docs/event_targets.md`.
 
 ## Deployment
 
