@@ -24,8 +24,9 @@ Events are processed by the notification service and after filtering they are
 sent to the so-called transformation service for further processing.
 
 There the templating is done (the event itself contains basically a set of
-key+values pairs) and messages are sent to customers/users via pre-defined
-channels like webhooks, e-mails, Slack (planned for the future etc.)
+key+values pairs) and messages are sent to customers/users via the channels
+their organization set up, see
+[How customers get the notifications](#how-customers-get-the-notifications).
 
 The event itself is represented as JSON with a set of key-value pairs. These
 values are then used by template engine (Transformation service) to produce
@@ -41,6 +42,18 @@ Depending on the version specified in the notification event, the template engin
 could in theory provide different functionalities. The current default version
 is "2.0.0", which does not bring new changes in the message's fields, but instead
 marks the change of data serialization format from `Avro` (vx.x.x) to `json-schema-validator`.
+
+### How customers get the notifications
+
+notifications-backend doesn't send every event to every user. Each customer organization decides in console.redhat.com where the OpenShift Advisor events go, so the same Kafka message can end up in several places, or nowhere:
+
+- **Email**: sent to the users who turned it on in their own notification preferences (Settings → Notifications → Notification Preferences). The organization can also limit the emails to its administrators or to a user group. The template is in notifications-backend, see [Notification templates](notification_templates.md).
+- **Notification drawer**: the bell icon in the console header. It lists the recent notifications of the logged-in user. Users get them by default and can turn them off in the same preferences.
+- **Integrations**: third-party services the organization connects in Settings → Integrations, for example Slack, Microsoft Teams, Google Chat, PagerDuty, ServiceNow, Splunk, Event-Driven Ansible or a generic webhook. Slack, Microsoft Teams and Google Chat get a short message from a generic template, not from the OpenShift Advisor templates. The other integrations get the event data itself.
+
+A Notifications administrator of the organization chooses which of these channels each event type goes to, in Settings → Notifications → Configure events. Settings → Notifications → Event log shows the events the organization received and what was done with them.
+
+None of this is configured in this service, it sends the same Kafka message in every case. If a customer doesn't get a notification they expect, check these settings and the event log first.
 
 
 ## ServiceLog

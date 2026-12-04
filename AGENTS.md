@@ -225,6 +225,7 @@ Checklist before pushing:
 | [ccx-notification-writer](https://github.com/RedHatInsights/ccx-notification-writer) | Consumes from Kafka and populates the `new_reports` table that this service reads from. Shares the same database. Also owns the database migrations and schema definitions. |
 | [insights-content-service](https://github.com/RedHatInsights/insights-content-service) | Provides rule content (titles, descriptions, impacts, tags) that this service fetches at startup to evaluate rules. |
 | [insights-content-template-renderer](https://github.com/RedHatInsights/insights-content-template-renderer) | Renders report messages from templates for ServiceLog entries. Only used in the ServiceLog path. |
+| [notifications-backend](https://github.com/RedHatInsights/notifications-backend) | Consumes `platform.notifications.ingress` and delivers the events the way the customer's organization set it up in console.redhat.com: by email, in the notification drawer (the bell icon in the console header), or through integrations like Slack or webhooks. See `docs/event_targets.md`. The email and drawer templates live there. |
 | [insights-behavioral-spec](https://github.com/RedHatInsights/insights-behavioral-spec) | BDD test suite covering the notification service behavior. Run `./notification_service_tests.sh` from that repo. |
 
 
