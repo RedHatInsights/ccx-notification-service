@@ -29,6 +29,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -129,6 +130,13 @@ const (
 	disabledRuleSkippedMessage    = "Skipping rule disabled by the customer"
 	disabledRulesOmittedMessage   = "Omitting rules disabled by the customer from the stored report"
 	filterReportFailedMessage     = "Cannot filter disabled rules out of the report. The original report will be stored"
+)
+
+// Constants for env var names
+const (
+	// TODO(CCXDEV-17172): temporary, remove once the disabled rules are
+	// enforced for every organization
+	disabledRulesTestOrgEnvVariableName = "DISABLED_RULES_TEST_ORG_ID"
 )
 
 // Constants for notification message top level fields
@@ -484,7 +492,9 @@ func (d *Differ) filterDisabledRulesFromReport(cluster types.ClusterEntry, repor
 // logDisabledRuleSkip logs that a rule was skipped.
 // Shared by both filtering loops (Kafka and ServiceLog)
 func logDisabledRuleSkip(cluster types.ClusterEntry, ruleName types.RuleName, errorKey types.ErrorKey) {
-	log.Debug().
+	// TODO(CCXDEV-17172): back to Debug once the disabled rules are enforced
+	// for every organization
+	log.Info().
 		Str(clusterAttribute, string(cluster.ClusterName)).
 		Str(ruleAttribute, string(ruleName)).
 		Str(errorKeyAttribute, string(errorKey)).
@@ -1088,6 +1098,25 @@ func (d *Differ) loadDisabledRules() error {
 	}
 	d.OrgDisabledRules = orgDisabled
 	log.Info().Int("disabled_rules", len(orgDisabled)).Msg("Loaded org-wide disabled rules from rule_disable")
+
+	// TODO(CCXDEV-17172): temporary, the disabled rules are enforced only for
+	// the test org, and for none when the env variable is not set
+	testOrgID := os.Getenv(disabledRulesTestOrgEnvVariableName)
+	for key := range d.ClusterDisabledRules {
+		if key.OrgID != testOrgID {
+			delete(d.ClusterDisabledRules, key)
+		}
+	}
+	for key := range d.OrgDisabledRules {
+		if key.OrgID != testOrgID {
+			delete(d.OrgDisabledRules, key)
+		}
+	}
+	log.Info().
+		Str("test_org_id", testOrgID).
+		Int("cluster_disabled_rules", len(d.ClusterDisabledRules)).
+		Int("org_disabled_rules", len(d.OrgDisabledRules)).
+		Msg("Kept the disabled rules of the test org only")
 
 	return nil
 }

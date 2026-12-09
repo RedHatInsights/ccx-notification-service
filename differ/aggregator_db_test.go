@@ -44,9 +44,10 @@ func TestAggregatorStorageErrorMessage(t *testing.T) {
 // ReadClusterRuleToggles returns data, loadDisabledRules populates
 // ClusterDisabledRules on the Differ struct.
 func TestLoadDisabledRulesPopulatesMap(t *testing.T) {
+	t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, "1")
 	expected := types.ClusterDisabledRules{
-		{ClusterID: "cluster-1", RuleID: "rule.module.1", ErrorKey: "ek1"}: {},
-		{ClusterID: "cluster-2", RuleID: "rule.module.2", ErrorKey: "ek2"}: {},
+		{OrgID: "1", ClusterID: "cluster-1", RuleID: "rule.module.1", ErrorKey: "ek1"}: {},
+		{OrgID: "1", ClusterID: "cluster-2", RuleID: "rule.module.2", ErrorKey: "ek2"}: {},
 	}
 
 	storage := mocks.Storage{}
@@ -141,9 +142,10 @@ func TestLoadDisabledRulesLogsCount(t *testing.T) {
 // ReadOrgRuleDisables returns data, loadDisabledRules populates
 // OrgDisabledRules on the Differ struct.
 func TestLoadDisabledRulesPopulatesOrgMap(t *testing.T) {
+	t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, "1")
 	expectedOrg := types.OrgDisabledRules{
 		{OrgID: "1", RuleID: "test_rule", ErrorKey: "TEST_RULE_CRITICAL_IMPACT"}:  {},
-		{OrgID: "2", RuleID: "test_rule", ErrorKey: "TEST_RULE_IMPORTANT_IMPACT"}: {},
+		{OrgID: "1", RuleID: "test_rule", ErrorKey: "TEST_RULE_IMPORTANT_IMPACT"}: {},
 	}
 
 	storage := mocks.Storage{}
@@ -164,6 +166,54 @@ func TestLoadDisabledRulesPopulatesOrgMap(t *testing.T) {
 		assert.True(t, ok, "expected key %v in OrgDisabledRules", key)
 	}
 	storage.AssertExpectations(t)
+}
+
+// TestLoadDisabledRulesKeepsOnlyTestOrg verifies that only the disabled rules
+// of the org in the env variable are kept, and none when it is not set
+// (temporary, CCXDEV-17172).
+func TestLoadDisabledRulesKeepsOnlyTestOrg(t *testing.T) {
+	testOrgToggle := types.ClusterRuleKey{OrgID: "1", ClusterID: "cluster-1", RuleID: "rule.module.1", ErrorKey: "ek1"}
+	otherOrgToggle := types.ClusterRuleKey{OrgID: "2", ClusterID: "cluster-2", RuleID: "rule.module.1", ErrorKey: "ek1"}
+	testOrgAck := types.OrgRuleKey{OrgID: "1", RuleID: "rule.module", ErrorKey: "ek1"}
+	otherOrgAck := types.OrgRuleKey{OrgID: "2", RuleID: "rule.module", ErrorKey: "ek1"}
+
+	testCases := []struct {
+		name            string
+		testOrgID       string
+		expectedCluster types.ClusterDisabledRules
+		expectedOrg     types.OrgDisabledRules
+	}{
+		{
+			name:            "test org set",
+			testOrgID:       "1",
+			expectedCluster: types.ClusterDisabledRules{testOrgToggle: {}},
+			expectedOrg:     types.OrgDisabledRules{testOrgAck: {}},
+		},
+		{
+			name:            "test org not set",
+			testOrgID:       "",
+			expectedCluster: types.ClusterDisabledRules{},
+			expectedOrg:     types.OrgDisabledRules{},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, tc.testOrgID)
+
+			storage := mocks.Storage{}
+			storage.On("ReadClusterRuleToggles").Return(types.ClusterDisabledRules{testOrgToggle: {}, otherOrgToggle: {}}, nil)
+			storage.On("ReadOrgRuleDisables").Return(types.OrgDisabledRules{testOrgAck: {}, otherOrgAck: {}}, nil)
+
+			d := differ.Differ{AggregatorStorage: &storage}
+			err := differ.LoadDisabledRules(&d)
+
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expectedCluster, d.ClusterDisabledRules)
+			assert.Equal(t, tc.expectedOrg, d.OrgDisabledRules)
+			storage.AssertExpectations(t)
+		})
+	}
 }
 
 // TestLoadDisabledRulesOrgQueryError verifies that when ReadOrgRuleDisables
