@@ -444,6 +444,84 @@ func TestProduceEntriesToKafkaNotifiesRuleNotDisabled(t *testing.T) {
 	producerMock.AssertCalled(t, "ProduceMessage", mock.AnythingOfType("types.ProducerMessage"))
 }
 
+// TestProduceEntriesToKafkaLogsCooldownAndNotifyForTestOrg verifies the
+// temporary test org logs (CCXDEV-17172): for a test org cluster, a rule hit
+// held back by the cooldown and one selected for notification are both logged
+// at info level, and neither is logged for another organization.
+func TestProduceEntriesToKafkaLogsCooldownAndNotifyForTestOrg(t *testing.T) {
+	t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, "1")
+
+	// the previously notified report contains the critical hit only, so the
+	// important one is new and must be notified
+	previouslyReportedReport := types.ClusterReport(`{
+		"reports": [
+			{
+				"component": "ccx_rules_ocp.external.rules.test_rule.report",
+				"type": "rule",
+				"key": "TEST_RULE_CRITICAL_IMPACT"
+			}
+		]
+	}`)
+
+	testCases := []struct {
+		name      string
+		orgID     types.OrgID
+		expectLog bool
+	}{
+		{name: "test org cluster", orgID: 1, expectLog: true},
+		{name: "other org cluster", orgID: 2, expectLog: false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := setupDisabledRulesLogCapture(t)
+			cluster := disabledRulesTestClusterEntry()
+			cluster.OrgID = tc.orgID
+
+			producerMock := &mocks.Producer{}
+			producerMock.On("ProduceMessage", mock.AnythingOfType("types.ProducerMessage")).
+				Return(int32(0), int64(1), nil)
+
+			d := differ.Differ{
+				Storage:  newDisabledRulesStorageMock(),
+				Notifier: producerMock,
+				Filter:   differ.DefaultEventFilter,
+				Thresholds: differ.EventThresholds{
+					TotalRisk: differ.DefaultTotalRiskThreshold,
+				},
+				PreviouslyReported: types.NotifiedRecordsPerCluster{
+					{OrgID: cluster.OrgID, ClusterName: cluster.ClusterName}: {
+						OrgID:       cluster.OrgID,
+						ClusterName: cluster.ClusterName,
+						Report:      previouslyReportedReport,
+					},
+				},
+			}
+
+			reportItems := types.ReportContent{
+				disabledRulesTestReportItem(criticalImpactErrorKey),
+				disabledRulesTestReportItem(importantImpactErrorKey),
+			}
+
+			notified, err := differ.ProduceEntriesToKafka(&d, cluster, disabledRulesTestRuleContent(), reportItems, "{}")
+
+			assert.NoError(t, err)
+			assert.Equal(t, 1, notified, "only the important hit is new")
+
+			executionLog := buf.String()
+			if tc.expectLog {
+				assert.Contains(t, executionLog, differ.RuleInCooldownMessage,
+					"the cooldown decision of the test org's cluster must be logged")
+				assert.Contains(t, executionLog, differ.RuleNotifiedMessage,
+					"the notification decision of the test org's cluster must be logged")
+			} else {
+				assert.NotContains(t, executionLog, differ.RuleInCooldownMessage)
+				assert.NotContains(t, executionLog, differ.RuleNotifiedMessage)
+			}
+		})
+	}
+}
+
 // TestProduceEntriesToKafkaSkipsOnlyDisabledRuleAmongMany verifies that when a
 // report has several rules and only one is disabled, the disabled rule is
 // skipped while the others are still notified. Mirrors the BDD scenario "only
