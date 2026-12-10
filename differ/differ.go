@@ -129,6 +129,8 @@ const (
 	aggregatorDBSkippedMessage    = "Skipping aggregator DB connection (--ignore-disabled-rules is set)"
 	disabledRuleSkippedMessage    = "Skipping rule disabled by the customer"
 	disabledRulesOmittedMessage   = "Omitting rules disabled by the customer from the stored report"
+	disabledRuleLoadedMessage     = "Loaded the disabled rule of the test org"
+	disabledRulesKeptMessage      = "Kept the disabled rules of the test org only"
 	filterReportFailedMessage     = "Cannot filter disabled rules out of the report. The original report will be stored"
 )
 
@@ -481,7 +483,9 @@ func (d *Differ) filterDisabledRulesFromReport(cluster types.ClusterEntry, repor
 		return report
 	}
 
-	log.Debug().
+	// TODO(CCXDEV-17172): back to Debug once the disabled rules are enforced
+	// for every organization
+	log.Info().
 		Str(clusterAttribute, string(cluster.ClusterName)).
 		Int(omittedRuleHitsAttribute, len(reportItems)-len(activeReportItems)).
 		Msg(disabledRulesOmittedMessage)
@@ -1105,18 +1109,31 @@ func (d *Differ) loadDisabledRules() error {
 	for key := range d.ClusterDisabledRules {
 		if key.OrgID != testOrgID {
 			delete(d.ClusterDisabledRules, key)
+			continue
 		}
+		log.Info().
+			Str(organizationIDAttribute, key.OrgID).
+			Str(clusterAttribute, string(key.ClusterID)).
+			Str(ruleAttribute, string(key.RuleID)).
+			Str(errorKeyAttribute, string(key.ErrorKey)).
+			Msg(disabledRuleLoadedMessage)
 	}
 	for key := range d.OrgDisabledRules {
 		if key.OrgID != testOrgID {
 			delete(d.OrgDisabledRules, key)
+			continue
 		}
+		log.Info().
+			Str(organizationIDAttribute, key.OrgID).
+			Str(ruleAttribute, string(key.RuleID)).
+			Str(errorKeyAttribute, string(key.ErrorKey)).
+			Msg(disabledRuleLoadedMessage)
 	}
 	log.Info().
 		Str("test_org_id", testOrgID).
 		Int("cluster_disabled_rules", len(d.ClusterDisabledRules)).
 		Int("org_disabled_rules", len(d.OrgDisabledRules)).
-		Msg("Kept the disabled rules of the test org only")
+		Msg(disabledRulesKeptMessage)
 
 	return nil
 }

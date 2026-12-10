@@ -19,6 +19,7 @@ package differ_test
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -214,6 +215,39 @@ func TestLoadDisabledRulesKeepsOnlyTestOrg(t *testing.T) {
 			storage.AssertExpectations(t)
 		})
 	}
+}
+
+// TestLoadDisabledRulesLogsKeptEntries verifies that every disabled rule kept
+// by the test org gate is logged, and the pruned ones are not (temporary,
+// CCXDEV-17172).
+func TestLoadDisabledRulesLogsKeptEntries(t *testing.T) {
+	t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, "1")
+	buf := new(bytes.Buffer)
+	log.Logger = zerolog.New(buf).Level(zerolog.InfoLevel)
+	zerolog.SetGlobalLevel(zerolog.InfoLevel)
+	defer zerolog.SetGlobalLevel(zerolog.WarnLevel)
+
+	storage := mocks.Storage{}
+	storage.On("ReadClusterRuleToggles").Return(types.ClusterDisabledRules{
+		{OrgID: "1", ClusterID: "cluster-1", RuleID: "rule.module.1", ErrorKey: "ek1"}: {},
+		{OrgID: "2", ClusterID: "cluster-2", RuleID: "rule.module.2", ErrorKey: "ek2"}: {},
+	}, nil)
+	storage.On("ReadOrgRuleDisables").Return(types.OrgDisabledRules{
+		{OrgID: "1", RuleID: "rule.module", ErrorKey: "ek1"}: {},
+	}, nil)
+
+	d := differ.Differ{AggregatorStorage: &storage}
+	assert.NoError(t, differ.LoadDisabledRules(&d))
+
+	executionLog := buf.String()
+	assert.Equal(t, 2, strings.Count(executionLog, "Loaded the disabled rule of the test org"),
+		"one log line per kept entry")
+	assert.Contains(t, executionLog, `"cluster":"cluster-1"`,
+		"the kept cluster toggle must be logged with its cluster")
+	assert.Contains(t, executionLog, `"rule":"rule.module"`,
+		"the kept org-wide disable must be logged")
+	assert.NotContains(t, executionLog, "cluster-2", "pruned entries must not be logged")
+	storage.AssertExpectations(t)
 }
 
 // TestLoadDisabledRulesOrgQueryError verifies that when ReadOrgRuleDisables
