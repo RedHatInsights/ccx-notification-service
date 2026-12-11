@@ -98,6 +98,8 @@ objects:
                 optional: true
           - name: CCX_NOTIFICATION_SERVICE__AGGREGATOR_STORAGE__PG_PARAMS
             value: "${PG_PARAMS}&default_transaction_read_only=on&application_name=ccx-notification-service&connect_timeout=30"
+          - name: DISABLED_RULES_TEST_ORG_ID
+            value: ${DISABLED_RULES_TEST_ORG_ID}
           - name: CCX_NOTIFICATION_SERVICE__LOGGING__DEBUG
             value: 'false'
           - name: CCX_NOTIFICATION_SERVICE__LOGGING__LOG_LEVEL
@@ -175,7 +177,7 @@ objects:
           command:
             - /bin/sh
             - -c
-            - ./ccx-notification-service --instant-reports --verbose --ignore-disabled-rules
+            - ./ccx-notification-service --instant-reports --verbose --ignore-disabled-rules=${IGNORE_DISABLED_RULES:-true}
       - name: to-service-log
         schedule: ${JOB_SCHEDULE__SERVICE_LOG}
         restartPolicy: Never
@@ -272,6 +274,8 @@ objects:
                 optional: true
           - name: CCX_NOTIFICATION_SERVICE__AGGREGATOR_STORAGE__PG_PARAMS
             value: "${PG_PARAMS}&default_transaction_read_only=on&application_name=ccx-notification-service&connect_timeout=30"
+          - name: DISABLED_RULES_TEST_ORG_ID
+            value: ${DISABLED_RULES_TEST_ORG_ID}
           - name: CCX_NOTIFICATION_SERVICE__LOGGING__DEBUG
             value: 'false'
           - name: CCX_NOTIFICATION_SERVICE__LOGGING__LOG_LEVEL
@@ -357,7 +361,7 @@ objects:
           command:
             - /bin/sh
             - -c
-            - ./ccx-notification-service --instant-reports --verbose --ignore-disabled-rules
+            - ./ccx-notification-service --instant-reports --verbose --ignore-disabled-rules=${IGNORE_DISABLED_RULES:-true}
 
     kafkaTopics:
       - topicName: ${OUTGOING_TOPIC}
@@ -426,6 +430,11 @@ parameters:
 - description: Secret with the aggregator database credentials (ccx-insights-results-db in ephemeral)
   name: AGGREGATOR_DB_SECRET_NAME
   value: ccx-data-pipeline-db
+- description: Should the rules disabled by customers be ignored (no aggregator DB connection)? An empty value falls back to true.
+  name: IGNORE_DISABLED_RULES
+  value: 'true'
+- description: The only organization the rules disabled by customers are enforced for, none when empty (temporary, CCXDEV-17172)
+  name: DISABLED_RULES_TEST_ORG_ID
 - name: PLATFORM_UI_HOSTNAME
 - name: CONTENT_SERVICE_PORT
 - name: NOTIFICATION_RESEND_COOLDOWN_NOTIFICATION_BACKEND

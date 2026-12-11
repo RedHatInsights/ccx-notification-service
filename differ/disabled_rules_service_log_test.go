@@ -379,3 +379,70 @@ func TestGetReportsWithIssuesToNotifyDisabledRuleSkippedBeforeCooldownCheck(t *t
 		})
 	}
 }
+
+// TestGetReportsWithIssuesToNotifyLogsCooldownAndNotifyForTestOrg verifies
+// the temporary test org logs (CCXDEV-17172) in the Service Log path: for a
+// test org cluster, a rule hit held back by the cooldown and one selected for
+// notification are both logged at info level, and neither is logged for
+// another organization.
+func TestGetReportsWithIssuesToNotifyLogsCooldownAndNotifyForTestOrg(t *testing.T) {
+	t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, "1")
+
+	// the previously notified report contains the critical hit only, so the
+	// important one is new and must be sent to Service Log
+	previouslyReportedReport := types.ClusterReport(`{
+		"reports": [
+			{
+				"component": "ccx_rules_ocp.external.rules.test_rule.report",
+				"type": "rule",
+				"key": "TEST_RULE_CRITICAL_IMPACT"
+			}
+		]
+	}`)
+
+	testCases := []struct {
+		name      string
+		orgID     types.OrgID
+		expectLog bool
+	}{
+		{name: "test org cluster", orgID: 1, expectLog: true},
+		{name: "other org cluster", orgID: 2, expectLog: false},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := setupDisabledRulesLogCapture(t)
+			cluster := disabledRulesTestClusterEntry()
+			cluster.OrgID = tc.orgID
+
+			d := newServiceLogDisabledRulesDiffer(nil, nil)
+			d.PreviouslyReported = types.NotifiedRecordsPerCluster{
+				{OrgID: cluster.OrgID, ClusterName: cluster.ClusterName}: {
+					OrgID:       cluster.OrgID,
+					ClusterName: cluster.ClusterName,
+					Report:      previouslyReportedReport,
+				},
+			}
+
+			reports := types.ReportContent{
+				disabledRulesTestReportItem(criticalImpactErrorKey),
+				disabledRulesTestReportItem(importantImpactErrorKey),
+			}
+
+			reportsWithIssues := differ.GetReportsWithIssuesToNotify(&d, reports, cluster, disabledRulesTestRuleContent())
+
+			assert.Len(t, reportsWithIssues, 1, "only the important hit is new")
+
+			executionLog := buf.String()
+			if tc.expectLog {
+				assert.Contains(t, executionLog, differ.RuleInCooldownMessage,
+					"the cooldown decision of the test org's cluster must be logged")
+				assert.Contains(t, executionLog, differ.RuleNotifiedMessage,
+					"the notification decision of the test org's cluster must be logged")
+			} else {
+				assert.NotContains(t, executionLog, differ.RuleInCooldownMessage)
+				assert.NotContains(t, executionLog, differ.RuleNotifiedMessage)
+			}
+		})
+	}
+}

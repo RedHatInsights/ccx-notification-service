@@ -29,6 +29,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -128,7 +129,18 @@ const (
 	aggregatorDBSkippedMessage    = "Skipping aggregator DB connection (--ignore-disabled-rules is set)"
 	disabledRuleSkippedMessage    = "Skipping rule disabled by the customer"
 	disabledRulesOmittedMessage   = "Omitting rules disabled by the customer from the stored report"
+	disabledRuleLoadedMessage     = "Loaded the disabled rule of the test org"
+	disabledRulesKeptMessage      = "Kept the disabled rules of the test org only"
+	ruleInCooldownMessage         = "Skipping rule in cooldown"
+	ruleNotifiedMessage           = "Notifying the rule"
 	filterReportFailedMessage     = "Cannot filter disabled rules out of the report. The original report will be stored"
+)
+
+// Constants for env var names
+const (
+	// TODO(CCXDEV-17172): temporary, remove once the disabled rules are
+	// enforced for every organization
+	disabledRulesTestOrgEnvVariableName = "DISABLED_RULES_TEST_ORG_ID"
 )
 
 // Constants for notification message top level fields
@@ -473,7 +485,9 @@ func (d *Differ) filterDisabledRulesFromReport(cluster types.ClusterEntry, repor
 		return report
 	}
 
-	log.Debug().
+	// TODO(CCXDEV-17172): back to Debug once the disabled rules are enforced
+	// for every organization
+	log.Info().
 		Str(clusterAttribute, string(cluster.ClusterName)).
 		Int(omittedRuleHitsAttribute, len(reportItems)-len(activeReportItems)).
 		Msg(disabledRulesOmittedMessage)
@@ -481,10 +495,20 @@ func (d *Differ) filterDisabledRulesFromReport(cluster types.ClusterEntry, repor
 	return types.ClusterReport(filteredReport)
 }
 
+// isDisabledRulesTestOrg reports whether the given organization is the one
+// the rules disabled by customers are enforced for (temporary, CCXDEV-17172).
+func isDisabledRulesTestOrg(orgID string) bool {
+	// TODO(CCXDEV-17172): remove once the disabled rules are enforced for
+	// every organization
+	return orgID == os.Getenv(disabledRulesTestOrgEnvVariableName)
+}
+
 // logDisabledRuleSkip logs that a rule was skipped.
 // Shared by both filtering loops (Kafka and ServiceLog)
 func logDisabledRuleSkip(cluster types.ClusterEntry, ruleName types.RuleName, errorKey types.ErrorKey) {
-	log.Debug().
+	// TODO(CCXDEV-17172): back to Debug once the disabled rules are enforced
+	// for every organization
+	log.Info().
 		Str(clusterAttribute, string(cluster.ClusterName)).
 		Str(ruleAttribute, string(ruleName)).
 		Str(errorKeyAttribute, string(errorKey)).
@@ -493,6 +517,10 @@ func logDisabledRuleSkip(cluster types.ClusterEntry, ruleName types.RuleName, er
 
 func (d *Differ) getReportsWithIssuesToNotify(reports types.ReportContent, cluster types.ClusterEntry, ruleContent types.RulesMap) (reportsWithIssues types.ReportContent) {
 	reportsWithIssues = make(types.ReportContent, 0, len(reports))
+
+	// TODO(CCXDEV-17172): log the cooldown and notification decisions of the
+	// test org's clusters at info level
+	testOrg := isDisabledRulesTestOrg(fmt.Sprint(cluster.OrgID))
 
 	for _, r := range reports {
 		ruleName := moduleToRuleName(r.Module)
@@ -531,7 +559,21 @@ func (d *Differ) getReportsWithIssuesToNotify(reports types.ReportContent, clust
 		if result > 0 && ruleTagCondition {
 			if !d.ShouldNotify(cluster, r) {
 				NotificationNotSentSameState.Inc()
+				if testOrg {
+					log.Info().
+						Str(clusterAttribute, string(cluster.ClusterName)).
+						Str(ruleAttribute, string(ruleName)).
+						Str(errorKeyAttribute, string(errorKey)).
+						Msg(ruleInCooldownMessage)
+				}
 				continue
+			}
+			if testOrg {
+				log.Info().
+					Str(clusterAttribute, string(cluster.ClusterName)).
+					Str(ruleAttribute, string(ruleName)).
+					Str(errorKeyAttribute, string(errorKey)).
+					Msg(ruleNotifiedMessage)
 			}
 			log.Debug().
 				Str(typeAttribute, r.Type).
@@ -656,6 +698,10 @@ func (d *Differ) produceEntriesToKafka(cluster types.ClusterEntry, ruleContent t
 		string(cluster.ClusterName))
 	notifiedAt := types.Timestamp(time.Now())
 
+	// TODO(CCXDEV-17172): log the cooldown and notification decisions of the
+	// test org's clusters at info level
+	testOrg := isDisabledRulesTestOrg(fmt.Sprint(cluster.OrgID))
+
 	for _, r := range reportItems {
 		module := r.Module
 		ruleName := moduleToRuleName(module)
@@ -694,7 +740,21 @@ func (d *Differ) produceEntriesToKafka(cluster types.ClusterEntry, ruleContent t
 		// send message to target only if message pass both filters
 		if result > 0 && ruleTagCondition {
 			if !d.ShouldNotify(cluster, r) {
+				if testOrg {
+					log.Info().
+						Str(clusterAttribute, string(cluster.ClusterName)).
+						Str(ruleAttribute, string(ruleName)).
+						Str(errorKeyAttribute, string(errorKey)).
+						Msg(ruleInCooldownMessage)
+				}
 				continue
+			}
+			if testOrg {
+				log.Info().
+					Str(clusterAttribute, string(cluster.ClusterName)).
+					Str(ruleAttribute, string(ruleName)).
+					Str(errorKeyAttribute, string(errorKey)).
+					Msg(ruleNotifiedMessage)
 			}
 			log.Debug().
 				Str(typeAttribute, r.Type).
@@ -1088,6 +1148,38 @@ func (d *Differ) loadDisabledRules() error {
 	}
 	d.OrgDisabledRules = orgDisabled
 	log.Info().Int("disabled_rules", len(orgDisabled)).Msg("Loaded org-wide disabled rules from rule_disable")
+
+	// TODO(CCXDEV-17172): temporary, the disabled rules are enforced only for
+	// the test org, and for none when the env variable is not set
+	testOrgID := os.Getenv(disabledRulesTestOrgEnvVariableName)
+	for key := range d.ClusterDisabledRules {
+		if key.OrgID != testOrgID {
+			delete(d.ClusterDisabledRules, key)
+			continue
+		}
+		log.Info().
+			Str(organizationIDAttribute, key.OrgID).
+			Str(clusterAttribute, string(key.ClusterID)).
+			Str(ruleAttribute, string(key.RuleID)).
+			Str(errorKeyAttribute, string(key.ErrorKey)).
+			Msg(disabledRuleLoadedMessage)
+	}
+	for key := range d.OrgDisabledRules {
+		if key.OrgID != testOrgID {
+			delete(d.OrgDisabledRules, key)
+			continue
+		}
+		log.Info().
+			Str(organizationIDAttribute, key.OrgID).
+			Str(ruleAttribute, string(key.RuleID)).
+			Str(errorKeyAttribute, string(key.ErrorKey)).
+			Msg(disabledRuleLoadedMessage)
+	}
+	log.Info().
+		Str("test_org_id", testOrgID).
+		Int("cluster_disabled_rules", len(d.ClusterDisabledRules)).
+		Int("org_disabled_rules", len(d.OrgDisabledRules)).
+		Msg(disabledRulesKeptMessage)
 
 	return nil
 }

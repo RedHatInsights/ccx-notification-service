@@ -85,6 +85,10 @@ const (
 	DisabledRulesOmittedMessage   = disabledRulesOmittedMessage
 	FilterReportFailedMessage     = filterReportFailedMessage
 	ReportsJSONField              = reportsJSONField
+
+	DisabledRulesTestOrgEnvVariableName = disabledRulesTestOrgEnvVariableName
+	RuleInCooldownMessage               = ruleInCooldownMessage
+	RuleNotifiedMessage                 = ruleNotifiedMessage
 )
 
 func InClauseFromStringSlice(slice []string) string {

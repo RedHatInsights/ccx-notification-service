@@ -19,6 +19,7 @@ package differ_test
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -44,9 +45,10 @@ func TestAggregatorStorageErrorMessage(t *testing.T) {
 // ReadClusterRuleToggles returns data, loadDisabledRules populates
 // ClusterDisabledRules on the Differ struct.
 func TestLoadDisabledRulesPopulatesMap(t *testing.T) {
+	t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, "1")
 	expected := types.ClusterDisabledRules{
-		{ClusterID: "cluster-1", RuleID: "rule.module.1", ErrorKey: "ek1"}: {},
-		{ClusterID: "cluster-2", RuleID: "rule.module.2", ErrorKey: "ek2"}: {},
+		{OrgID: "1", ClusterID: "cluster-1", RuleID: "rule.module.1", ErrorKey: "ek1"}: {},
+		{OrgID: "1", ClusterID: "cluster-2", RuleID: "rule.module.2", ErrorKey: "ek2"}: {},
 	}
 
 	storage := mocks.Storage{}
@@ -141,9 +143,10 @@ func TestLoadDisabledRulesLogsCount(t *testing.T) {
 // ReadOrgRuleDisables returns data, loadDisabledRules populates
 // OrgDisabledRules on the Differ struct.
 func TestLoadDisabledRulesPopulatesOrgMap(t *testing.T) {
+	t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, "1")
 	expectedOrg := types.OrgDisabledRules{
 		{OrgID: "1", RuleID: "test_rule", ErrorKey: "TEST_RULE_CRITICAL_IMPACT"}:  {},
-		{OrgID: "2", RuleID: "test_rule", ErrorKey: "TEST_RULE_IMPORTANT_IMPACT"}: {},
+		{OrgID: "1", RuleID: "test_rule", ErrorKey: "TEST_RULE_IMPORTANT_IMPACT"}: {},
 	}
 
 	storage := mocks.Storage{}
@@ -163,6 +166,87 @@ func TestLoadDisabledRulesPopulatesOrgMap(t *testing.T) {
 		_, ok := d.OrgDisabledRules[key]
 		assert.True(t, ok, "expected key %v in OrgDisabledRules", key)
 	}
+	storage.AssertExpectations(t)
+}
+
+// TestLoadDisabledRulesKeepsOnlyTestOrg verifies that only the disabled rules
+// of the org in the env variable are kept, and none when it is not set
+// (temporary, CCXDEV-17172).
+func TestLoadDisabledRulesKeepsOnlyTestOrg(t *testing.T) {
+	testOrgToggle := types.ClusterRuleKey{OrgID: "1", ClusterID: "cluster-1", RuleID: "rule.module.1", ErrorKey: "ek1"}
+	otherOrgToggle := types.ClusterRuleKey{OrgID: "2", ClusterID: "cluster-2", RuleID: "rule.module.1", ErrorKey: "ek1"}
+	testOrgAck := types.OrgRuleKey{OrgID: "1", RuleID: "rule.module", ErrorKey: "ek1"}
+	otherOrgAck := types.OrgRuleKey{OrgID: "2", RuleID: "rule.module", ErrorKey: "ek1"}
+
+	testCases := []struct {
+		name            string
+		testOrgID       string
+		expectedCluster types.ClusterDisabledRules
+		expectedOrg     types.OrgDisabledRules
+	}{
+		{
+			name:            "test org set",
+			testOrgID:       "1",
+			expectedCluster: types.ClusterDisabledRules{testOrgToggle: {}},
+			expectedOrg:     types.OrgDisabledRules{testOrgAck: {}},
+		},
+		{
+			name:            "test org not set",
+			testOrgID:       "",
+			expectedCluster: types.ClusterDisabledRules{},
+			expectedOrg:     types.OrgDisabledRules{},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, tc.testOrgID)
+
+			storage := mocks.Storage{}
+			storage.On("ReadClusterRuleToggles").Return(types.ClusterDisabledRules{testOrgToggle: {}, otherOrgToggle: {}}, nil)
+			storage.On("ReadOrgRuleDisables").Return(types.OrgDisabledRules{testOrgAck: {}, otherOrgAck: {}}, nil)
+
+			d := differ.Differ{AggregatorStorage: &storage}
+			err := differ.LoadDisabledRules(&d)
+
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expectedCluster, d.ClusterDisabledRules)
+			assert.Equal(t, tc.expectedOrg, d.OrgDisabledRules)
+			storage.AssertExpectations(t)
+		})
+	}
+}
+
+// TestLoadDisabledRulesLogsKeptEntries verifies that every disabled rule kept
+// by the test org gate is logged, and the pruned ones are not (temporary,
+// CCXDEV-17172).
+func TestLoadDisabledRulesLogsKeptEntries(t *testing.T) {
+	t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, "1")
+	buf := new(bytes.Buffer)
+	log.Logger = zerolog.New(buf).Level(zerolog.InfoLevel)
+	zerolog.SetGlobalLevel(zerolog.InfoLevel)
+	defer zerolog.SetGlobalLevel(zerolog.WarnLevel)
+
+	storage := mocks.Storage{}
+	storage.On("ReadClusterRuleToggles").Return(types.ClusterDisabledRules{
+		{OrgID: "1", ClusterID: "cluster-1", RuleID: "rule.module.1", ErrorKey: "ek1"}: {},
+		{OrgID: "2", ClusterID: "cluster-2", RuleID: "rule.module.2", ErrorKey: "ek2"}: {},
+	}, nil)
+	storage.On("ReadOrgRuleDisables").Return(types.OrgDisabledRules{
+		{OrgID: "1", RuleID: "rule.module", ErrorKey: "ek1"}: {},
+	}, nil)
+
+	d := differ.Differ{AggregatorStorage: &storage}
+	assert.NoError(t, differ.LoadDisabledRules(&d))
+
+	executionLog := buf.String()
+	assert.Equal(t, 2, strings.Count(executionLog, "Loaded the disabled rule of the test org"),
+		"one log line per kept entry")
+	assert.Contains(t, executionLog, `"cluster":"cluster-1"`,
+		"the kept cluster toggle must be logged with its cluster")
+	assert.Contains(t, executionLog, `"rule":"rule.module"`,
+		"the kept org-wide disable must be logged")
+	assert.NotContains(t, executionLog, "cluster-2", "pruned entries must not be logged")
 	storage.AssertExpectations(t)
 }
 
