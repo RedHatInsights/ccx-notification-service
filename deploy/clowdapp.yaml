@@ -177,7 +177,7 @@ objects:
           command:
             - /bin/sh
             - -c
-            - ./ccx-notification-service --instant-reports --verbose --ignore-disabled-rules=${IGNORE_DISABLED_RULES:-true}
+            - ./ccx-notification-service --instant-reports --verbose --ignore-disabled-rules=${IGNORE_DISABLED_RULES}
       - name: to-service-log
         schedule: ${JOB_SCHEDULE__SERVICE_LOG}
         restartPolicy: Never
@@ -361,7 +361,7 @@ objects:
           command:
             - /bin/sh
             - -c
-            - ./ccx-notification-service --instant-reports --verbose --ignore-disabled-rules=${IGNORE_DISABLED_RULES:-true}
+            - ./ccx-notification-service --instant-reports --verbose --ignore-disabled-rules=${IGNORE_DISABLED_RULES}
 
     kafkaTopics:
       - topicName: ${OUTGOING_TOPIC}
@@ -430,7 +430,7 @@ parameters:
 - description: Secret with the aggregator database credentials (ccx-insights-results-db in ephemeral)
   name: AGGREGATOR_DB_SECRET_NAME
   value: ccx-data-pipeline-db
-- description: Should the rules disabled by customers be ignored (no aggregator DB connection)? An empty value falls back to true.
+- description: Should the rules disabled by customers be ignored (no aggregator DB connection)?
   name: IGNORE_DISABLED_RULES
   value: 'true'
 - description: The only organization the rules disabled by customers are enforced for, none when empty (temporary, CCXDEV-17172)
