@@ -217,10 +217,11 @@ func TestLoadDisabledRulesKeepsOnlyTestOrg(t *testing.T) {
 	}
 }
 
-// TestLoadDisabledRulesLogsKeptEntries verifies that every disabled rule kept
-// by the test org gate is logged, and the pruned ones are not (temporary,
+// TestLoadDisabledRulesLogsKeptCounts verifies that only the number of the
+// disabled rules kept by the test org gate is logged, in a single line, and
+// that neither the kept nor the pruned rules are logged one by one (temporary,
 // CCXDEV-17172).
-func TestLoadDisabledRulesLogsKeptEntries(t *testing.T) {
+func TestLoadDisabledRulesLogsKeptCounts(t *testing.T) {
 	t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, "1")
 	buf := new(bytes.Buffer)
 	log.Logger = zerolog.New(buf).Level(zerolog.InfoLevel)
@@ -240,13 +241,13 @@ func TestLoadDisabledRulesLogsKeptEntries(t *testing.T) {
 	assert.NoError(t, differ.LoadDisabledRules(&d))
 
 	executionLog := buf.String()
-	assert.Equal(t, 2, strings.Count(executionLog, "Loaded the disabled rule of the test org"),
-		"one log line per kept entry")
-	assert.Contains(t, executionLog, `"cluster":"cluster-1"`,
-		"the kept cluster toggle must be logged with its cluster")
-	assert.Contains(t, executionLog, `"rule":"rule.module"`,
-		"the kept org-wide disable must be logged")
+	assert.Equal(t, 1, strings.Count(executionLog, differ.DisabledRulesKeptMessage),
+		"the kept rules must be summarized in a single line")
+	assert.Contains(t, executionLog, `"test_org_id":"1","cluster_disabled_rules":1,"org_disabled_rules":1`,
+		"the summary must carry the test org and the number of the kept rules")
+	assert.NotContains(t, executionLog, "cluster-1", "kept entries must not be logged one by one")
 	assert.NotContains(t, executionLog, "cluster-2", "pruned entries must not be logged")
+	assert.NotContains(t, executionLog, `"rule":`, "no rule may be logged one by one")
 	storage.AssertExpectations(t)
 }
 

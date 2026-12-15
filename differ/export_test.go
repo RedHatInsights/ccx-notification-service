@@ -87,8 +87,9 @@ const (
 	ReportsJSONField              = reportsJSONField
 
 	DisabledRulesTestOrgEnvVariableName = disabledRulesTestOrgEnvVariableName
-	RuleInCooldownMessage               = ruleInCooldownMessage
+	RulesInCooldownMessage              = rulesInCooldownMessage
 	RuleNotifiedMessage                 = ruleNotifiedMessage
+	DisabledRulesKeptMessage            = disabledRulesKeptMessage
 )
 
 func InClauseFromStringSlice(slice []string) string {

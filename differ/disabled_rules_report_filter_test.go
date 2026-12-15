@@ -179,7 +179,7 @@ func TestFilterDisabledRulesFromReport(t *testing.T) {
 				OrgDisabledRules:     tc.orgRules,
 			}
 
-			filtered := differ.FilterDisabledRulesFromReport(&d, cluster, report)
+			filtered := differ.FilterDisabledRulesFromReport(&d, cluster, reportFilterReportItems(t, report), report)
 
 			nothingDisabled := tc.expectedReport == report
 			assert.JSONEq(t, string(tc.expectedReport), string(filtered))
@@ -211,7 +211,7 @@ func TestFilterDisabledRulesFromReportWithEveryRuleDisabled(t *testing.T) {
 		OrgDisabledRules:     orgDisabledRule(disabledRulesTestOrgID, disabledRulesTestAckRuleID, importantImpactErrorKey),
 	}
 
-	filtered := differ.FilterDisabledRulesFromReport(&d, cluster, report)
+	filtered := differ.FilterDisabledRulesFromReport(&d, cluster, reportFilterReportItems(t, report), report)
 
 	assert.JSONEq(t, string(reportFilterDocument()), string(filtered),
 		"every rule hit must be gone while the rest of the document stays intact")
@@ -243,7 +243,7 @@ func TestFilterDisabledRulesFromReportIdentifiesRuleHitsByComponentAndKey(t *tes
 		hit := reportFilterRuleHit(disabledRulesTestModule, "nope|NOPE", criticalImpactErrorKey)
 		report := reportFilterDocument(hit, reportFilterImportantRuleHit)
 
-		filtered := differ.FilterDisabledRulesFromReport(&d, cluster, report)
+		filtered := differ.FilterDisabledRulesFromReport(&d, cluster, reportFilterReportItems(t, report), report)
 
 		assert.JSONEq(t, string(reportFilterDocument(reportFilterImportantRuleHit)), string(filtered))
 	})
@@ -255,7 +255,7 @@ func TestFilterDisabledRulesFromReportIdentifiesRuleHitsByComponentAndKey(t *tes
 		hit := reportFilterRuleHit(otherRuleModule, disabledCompositeRuleID, criticalImpactErrorKey)
 		report := reportFilterDocument(hit, reportFilterImportantRuleHit)
 
-		filtered := differ.FilterDisabledRulesFromReport(&d, cluster, report)
+		filtered := differ.FilterDisabledRulesFromReport(&d, cluster, reportFilterReportItems(t, report), report)
 
 		assert.Equal(t, report, filtered, "no rule hit of the report is disabled")
 	})
@@ -263,10 +263,12 @@ func TestFilterDisabledRulesFromReportIdentifiesRuleHitsByComponentAndKey(t *tes
 
 // TestFilterDisabledRulesFromReportWithUnusableReport verifies that a report
 // which cannot be filtered is stored as it is: keeping the original content is
-// preferable to losing the record. Every case registers a disabled rule, so a
-// well formed report would have been filtered.
+// preferable to losing the record. Every case registers a disabled rule and
+// hands over deserialized rule hits containing it, so a well formed report
+// would have been filtered.
 func TestFilterDisabledRulesFromReportWithUnusableReport(t *testing.T) {
 	cluster := disabledRulesTestClusterEntry()
+	disabledRuleHits := types.ReportContent{disabledRulesTestReportItem(criticalImpactErrorKey)}
 
 	testCases := []struct {
 		name             string
@@ -302,7 +304,7 @@ func TestFilterDisabledRulesFromReportWithUnusableReport(t *testing.T) {
 				ClusterDisabledRules: clusterDisabledRule(disabledRulesTestOrgID, cluster.ClusterName, disabledRulesTestToggleRuleID, criticalImpactErrorKey),
 			}
 
-			filtered := differ.FilterDisabledRulesFromReport(&d, cluster, tc.report)
+			filtered := differ.FilterDisabledRulesFromReport(&d, cluster, disabledRuleHits, tc.report)
 
 			assert.Equal(t, tc.report, filtered, "an unusable report must be stored unchanged")
 			assert.Equal(t, tc.expectErrorInLog, strings.Contains(buf.String(), differ.FilterReportFailedMessage),
@@ -313,43 +315,77 @@ func TestFilterDisabledRulesFromReportWithUnusableReport(t *testing.T) {
 	}
 }
 
-// TestFilterDisabledRulesFromReportWithoutDisabledRulesSkipsParsing pins the
-// short circuit taken when the customer has not disabled any rule at all, which
-// is also the case when --ignore-disabled-rules is set and both disabled rules
-// maps are therefore empty. A report that cannot be parsed is what tells the
-// short circuit apart from a full pass that happens to remove nothing: both
-// store the original report, but only the full pass logs a parsing failure.
-func TestFilterDisabledRulesFromReportWithoutDisabledRulesSkipsParsing(t *testing.T) {
+// TestFilterDisabledRulesFromReportWithoutDisabledRuleHitSkipsParsing pins the
+// short circuit taken when none of the deserialized rule hits of the report is
+// disabled. That is the case for nearly every report: when the customer has not
+// disabled any rule at all, when --ignore-disabled-rules is set and both
+// disabled rules maps are therefore empty, and when the disabled rules belong to
+// other clusters, other organizations or rules that this report does not hit.
+// A report that cannot be parsed is what tells the short circuit apart from a
+// full pass that happens to remove nothing: both store the original report, but
+// only the full pass logs a parsing failure.
+func TestFilterDisabledRulesFromReportWithoutDisabledRuleHitSkipsParsing(t *testing.T) {
 	cluster := disabledRulesTestClusterEntry()
 
 	// deliberately malformed so that any attempt to parse it is observable
 	report := types.ClusterReport(`{"reports": [`)
 
-	t.Run("both disabled rules maps are empty", func(t *testing.T) {
-		buf := setupDisabledRulesLogCapture(t)
+	// the rule hits the caller deserialized from the report: the critical and
+	// the important error keys of test_rule
+	ruleHits := types.ReportContent{
+		disabledRulesTestReportItem(criticalImpactErrorKey),
+		disabledRulesTestReportItem(importantImpactErrorKey),
+	}
 
-		d := differ.Differ{}
+	testCases := []struct {
+		name         string
+		clusterRules types.ClusterDisabledRules
+		orgRules     types.OrgDisabledRules
+		expectParse  bool
+	}{
+		{
+			name:        "both disabled rules maps are empty",
+			expectParse: false,
+		},
+		{
+			name:         "the disabled rule is not hit by this report",
+			clusterRules: clusterDisabledRule(disabledRulesTestOrgID, cluster.ClusterName, types.RuleID(otherRuleModule), criticalImpactErrorKey),
+			orgRules:     orgDisabledRule(disabledRulesTestOrgID, "ccx_rules_ocp.external.rules.other_rule", importantImpactErrorKey),
+			expectParse:  false,
+		},
+		{
+			name:         "the hit rule is disabled for another cluster",
+			clusterRules: clusterDisabledRule(disabledRulesTestOrgID, "00000000-0000-0000-0000-000000000000", disabledRulesTestToggleRuleID, criticalImpactErrorKey),
+			expectParse:  false,
+		},
+		{
+			name:         "a hit rule is disabled for this cluster",
+			clusterRules: clusterDisabledRule(disabledRulesTestOrgID, cluster.ClusterName, disabledRulesTestToggleRuleID, criticalImpactErrorKey),
+			expectParse:  true,
+		},
+		{
+			name:        "a hit rule is acked for this organization",
+			orgRules:    orgDisabledRule(disabledRulesTestOrgID, disabledRulesTestAckRuleID, importantImpactErrorKey),
+			expectParse: true,
+		},
+	}
 
-		filtered := differ.FilterDisabledRulesFromReport(&d, cluster, report)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := setupDisabledRulesLogCapture(t)
 
-		assert.Equal(t, report, filtered, "the report must be stored unchanged")
-		assert.NotContains(t, buf.String(), differ.FilterReportFailedMessage,
-			"the report must not be parsed when no rule is disabled")
-	})
+			d := differ.Differ{
+				ClusterDisabledRules: tc.clusterRules,
+				OrgDisabledRules:     tc.orgRules,
+			}
 
-	t.Run("a disabled rule is registered", func(t *testing.T) {
-		buf := setupDisabledRulesLogCapture(t)
+			filtered := differ.FilterDisabledRulesFromReport(&d, cluster, ruleHits, report)
 
-		d := differ.Differ{
-			ClusterDisabledRules: clusterDisabledRule(disabledRulesTestOrgID, cluster.ClusterName, disabledRulesTestToggleRuleID, criticalImpactErrorKey),
-		}
-
-		filtered := differ.FilterDisabledRulesFromReport(&d, cluster, report)
-
-		assert.Equal(t, report, filtered, "the report must be stored unchanged")
-		assert.Contains(t, buf.String(), differ.FilterReportFailedMessage,
-			"the report must be parsed when a rule is disabled")
-	})
+			assert.Equal(t, report, filtered, "the report must be stored unchanged")
+			assert.Equal(t, tc.expectParse, strings.Contains(buf.String(), differ.FilterReportFailedMessage),
+				"the report must be parsed if and only if one of its rule hits is disabled")
+		})
+	}
 }
 
 // capturedNotificationRecord holds the arguments of the
