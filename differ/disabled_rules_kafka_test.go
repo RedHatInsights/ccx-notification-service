@@ -24,6 +24,7 @@ package differ_test
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/rs/zerolog"
@@ -444,35 +445,118 @@ func TestProduceEntriesToKafkaNotifiesRuleNotDisabled(t *testing.T) {
 	producerMock.AssertCalled(t, "ProduceMessage", mock.AnythingOfType("types.ProducerMessage"))
 }
 
+// testOrgDecisionLogCase is a case of the temporary test org decision logging
+// tests (CCXDEV-17172), shared by the Kafka and the Service Log paths. The
+// report of every case hits the critical and the important error keys of
+// test_rule.
+type testOrgDecisionLogCase struct {
+	name string
+	// orgID is the organization of the cluster, the test org is "1"
+	orgID types.OrgID
+	// previouslyNotified are the error keys of test_rule in the last "sent"
+	// record, which are the ones held back by the cooldown
+	previouslyNotified []types.ErrorKey
+	expectedNotified   int
+	// expectedRulesInCooldown is the list logged in the single cooldown line,
+	// nil when no such line may be logged
+	expectedRulesInCooldown []string
+	expectNotifiedLog       bool
+}
+
+// testOrgDecisionLogCases returns the cases shared by the Kafka and the Service
+// Log decision logging tests.
+func testOrgDecisionLogCases() []testOrgDecisionLogCase {
+	return []testOrgDecisionLogCase{
+		{
+			name:                    "test org cluster with one rule in cooldown and one notified",
+			orgID:                   1,
+			previouslyNotified:      []types.ErrorKey{criticalImpactErrorKey},
+			expectedNotified:        1,
+			expectedRulesInCooldown: []string{"test_rule|TEST_RULE_CRITICAL_IMPACT"},
+			expectNotifiedLog:       true,
+		},
+		{
+			name:               "test org cluster with every rule in cooldown",
+			orgID:              1,
+			previouslyNotified: []types.ErrorKey{criticalImpactErrorKey, importantImpactErrorKey},
+			expectedNotified:   0,
+			expectedRulesInCooldown: []string{
+				"test_rule|TEST_RULE_CRITICAL_IMPACT",
+				"test_rule|TEST_RULE_IMPORTANT_IMPACT",
+			},
+			expectNotifiedLog: false,
+		},
+		{
+			name:               "test org cluster with no rule in cooldown",
+			orgID:              1,
+			previouslyNotified: nil,
+			expectedNotified:   2,
+			expectNotifiedLog:  true,
+		},
+		{
+			name:               "other org cluster",
+			orgID:              2,
+			previouslyNotified: []types.ErrorKey{criticalImpactErrorKey},
+			expectedNotified:   1,
+			expectNotifiedLog:  false,
+		},
+	}
+}
+
+// previouslyNotifiedRecords returns the last "sent" record of the cluster with
+// the given error keys of test_rule, or no record at all when there are none.
+func previouslyNotifiedRecords(t *testing.T, cluster types.ClusterEntry, errorKeys []types.ErrorKey) types.NotifiedRecordsPerCluster {
+	t.Helper()
+	if len(errorKeys) == 0 {
+		return types.NotifiedRecordsPerCluster{}
+	}
+	ruleHits := make([]map[string]string, 0, len(errorKeys))
+	for _, errorKey := range errorKeys {
+		ruleHits = append(ruleHits, map[string]string{
+			"component": string(disabledRulesTestModule),
+			"type":      "rule",
+			"key":       string(errorKey),
+		})
+	}
+	report, err := json.Marshal(map[string]any{"reports": ruleHits})
+	assert.NoError(t, err)
+	return types.NotifiedRecordsPerCluster{
+		{OrgID: cluster.OrgID, ClusterName: cluster.ClusterName}: {
+			OrgID:       cluster.OrgID,
+			ClusterName: cluster.ClusterName,
+			Report:      types.ClusterReport(report),
+		},
+	}
+}
+
+// assertTestOrgDecisionLogs checks that the rules held back by the cooldown are
+// logged in a single line listing all of them, or not at all, and that the
+// notification decision is logged or not as expected.
+func assertTestOrgDecisionLogs(t *testing.T, executionLog string, tc testOrgDecisionLogCase) {
+	t.Helper()
+	if tc.expectedRulesInCooldown == nil {
+		assert.NotContains(t, executionLog, differ.RulesInCooldownMessage)
+	} else {
+		assert.Equal(t, 1, strings.Count(executionLog, differ.RulesInCooldownMessage),
+			"the rules in cooldown of the test org's cluster must be logged in a single line")
+		expectedList, err := json.Marshal(tc.expectedRulesInCooldown)
+		assert.NoError(t, err)
+		assert.Contains(t, executionLog, `"rules in cooldown":`+string(expectedList),
+			"the cooldown line must list every rule held back by the cooldown")
+	}
+	assert.Equal(t, tc.expectNotifiedLog, strings.Contains(executionLog, differ.RuleNotifiedMessage),
+		"unexpected presence or absence of the notification decision log")
+}
+
 // TestProduceEntriesToKafkaLogsCooldownAndNotifyForTestOrg verifies the
-// temporary test org logs (CCXDEV-17172): for a test org cluster, a rule hit
-// held back by the cooldown and one selected for notification are both logged
-// at info level, and neither is logged for another organization.
+// temporary test org logs (CCXDEV-17172): for a test org cluster, the rule hits
+// held back by the cooldown are logged in one line per cluster and every rule
+// hit selected for notification in its own line, both at info level, and
+// neither is logged for another organization.
 func TestProduceEntriesToKafkaLogsCooldownAndNotifyForTestOrg(t *testing.T) {
 	t.Setenv(differ.DisabledRulesTestOrgEnvVariableName, "1")
 
-	// the previously notified report contains the critical hit only, so the
-	// important one is new and must be notified
-	previouslyReportedReport := types.ClusterReport(`{
-		"reports": [
-			{
-				"component": "ccx_rules_ocp.external.rules.test_rule.report",
-				"type": "rule",
-				"key": "TEST_RULE_CRITICAL_IMPACT"
-			}
-		]
-	}`)
-
-	testCases := []struct {
-		name      string
-		orgID     types.OrgID
-		expectLog bool
-	}{
-		{name: "test org cluster", orgID: 1, expectLog: true},
-		{name: "other org cluster", orgID: 2, expectLog: false},
-	}
-
-	for _, tc := range testCases {
+	for _, tc := range testOrgDecisionLogCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			buf := setupDisabledRulesLogCapture(t)
 			cluster := disabledRulesTestClusterEntry()
@@ -489,13 +573,7 @@ func TestProduceEntriesToKafkaLogsCooldownAndNotifyForTestOrg(t *testing.T) {
 				Thresholds: differ.EventThresholds{
 					TotalRisk: differ.DefaultTotalRiskThreshold,
 				},
-				PreviouslyReported: types.NotifiedRecordsPerCluster{
-					{OrgID: cluster.OrgID, ClusterName: cluster.ClusterName}: {
-						OrgID:       cluster.OrgID,
-						ClusterName: cluster.ClusterName,
-						Report:      previouslyReportedReport,
-					},
-				},
+				PreviouslyReported: previouslyNotifiedRecords(t, cluster, tc.previouslyNotified),
 			}
 
 			reportItems := types.ReportContent{
@@ -506,18 +584,8 @@ func TestProduceEntriesToKafkaLogsCooldownAndNotifyForTestOrg(t *testing.T) {
 			notified, err := differ.ProduceEntriesToKafka(&d, cluster, disabledRulesTestRuleContent(), reportItems, "{}")
 
 			assert.NoError(t, err)
-			assert.Equal(t, 1, notified, "only the important hit is new")
-
-			executionLog := buf.String()
-			if tc.expectLog {
-				assert.Contains(t, executionLog, differ.RuleInCooldownMessage,
-					"the cooldown decision of the test org's cluster must be logged")
-				assert.Contains(t, executionLog, differ.RuleNotifiedMessage,
-					"the notification decision of the test org's cluster must be logged")
-			} else {
-				assert.NotContains(t, executionLog, differ.RuleInCooldownMessage)
-				assert.NotContains(t, executionLog, differ.RuleNotifiedMessage)
-			}
+			assert.Equal(t, tc.expectedNotified, notified)
+			assertTestOrgDecisionLogs(t, buf.String(), tc)
 		})
 	}
 }

@@ -109,6 +109,7 @@ const (
 	errorKeyAttribute             = "error key"
 	numberOfEventsAttribute       = "number of events"
 	omittedRuleHitsAttribute      = "omitted rule hits"
+	rulesInCooldownAttribute      = "rules in cooldown"
 	clustersAttribute             = "clusters"
 	totalRiskAttribute            = "totalRisk"
 	errorStr                      = "Error:"
@@ -129,9 +130,8 @@ const (
 	aggregatorDBSkippedMessage    = "Skipping aggregator DB connection (--ignore-disabled-rules is set)"
 	disabledRuleSkippedMessage    = "Skipping rule disabled by the customer"
 	disabledRulesOmittedMessage   = "Omitting rules disabled by the customer from the stored report"
-	disabledRuleLoadedMessage     = "Loaded the disabled rule of the test org"
 	disabledRulesKeptMessage      = "Kept the disabled rules of the test org only"
-	ruleInCooldownMessage         = "Skipping rule in cooldown"
+	rulesInCooldownMessage        = "Skipping rules in cooldown"
 	ruleNotifiedMessage           = "Notifying the rule"
 	filterReportFailedMessage     = "Cannot filter disabled rules out of the report. The original report will be stored"
 )
@@ -403,6 +403,21 @@ func (d *Differ) isRuleDisabled(cluster types.ClusterEntry, module types.ModuleN
 	return false
 }
 
+// hasDisabledRuleHit reports whether the customer has disabled any of the given
+// rule hits of the cluster. It is always false when no rule is disabled at all,
+// which is also the case when --ignore-disabled-rules is set (maps are empty).
+func (d *Differ) hasDisabledRuleHit(cluster types.ClusterEntry, ruleHits types.ReportContent) bool {
+	if len(d.ClusterDisabledRules) == 0 && len(d.OrgDisabledRules) == 0 {
+		return false
+	}
+	for _, ruleHit := range ruleHits {
+		if d.isRuleDisabled(cluster, ruleHit.Module, ruleHit.ErrorKey) {
+			return true
+		}
+	}
+	return false
+}
+
 // filterDisabledRulesFromReport returns the given report with all the rule hits
 // the customer has disabled removed from the "reports" array. The filtered
 // report is the one stored in the `report` column of the `reported` table, so
@@ -418,8 +433,12 @@ func (d *Differ) isRuleDisabled(cluster types.ClusterEntry, module types.ModuleN
 //
 // The original report is returned unchanged when no rule hit is disabled, which
 // is also the case when --ignore-disabled-rules is set (maps are empty).
-func (d *Differ) filterDisabledRulesFromReport(cluster types.ClusterEntry, report types.ClusterReport) types.ClusterReport {
-	if len(d.ClusterDisabledRules) == 0 && len(d.OrgDisabledRules) == 0 {
+//
+// ruleHits are the rule hits of the very same report, already deserialized by
+// the caller. They are checked first, so the raw JSON is parsed only for the
+// few reports with a disabled rule hit, not for every report processed.
+func (d *Differ) filterDisabledRulesFromReport(cluster types.ClusterEntry, ruleHits types.ReportContent, report types.ClusterReport) types.ClusterReport {
+	if !d.hasDisabledRuleHit(cluster, ruleHits) {
 		return report
 	}
 
@@ -515,12 +534,33 @@ func logDisabledRuleSkip(cluster types.ClusterEntry, ruleName types.RuleName, er
 		Msg(disabledRuleSkippedMessage)
 }
 
+// cooldownRuleEntry formats a rule hit held back by the cooldown the way it is
+// listed by logRulesInCooldown.
+func cooldownRuleEntry(ruleName types.RuleName, errorKey types.ErrorKey) string {
+	return string(ruleName) + "|" + string(errorKey)
+}
+
+// logRulesInCooldown logs all the rule hits of the cluster held back by the
+// cooldown in a single line, and nothing when there are none.
+// Shared by both filtering loops (Kafka and ServiceLog)
+func logRulesInCooldown(cluster types.ClusterEntry, rulesInCooldown []string) {
+	if len(rulesInCooldown) == 0 {
+		return
+	}
+	log.Info().
+		Str(clusterAttribute, string(cluster.ClusterName)).
+		Strs(rulesInCooldownAttribute, rulesInCooldown).
+		Msg(rulesInCooldownMessage)
+}
+
 func (d *Differ) getReportsWithIssuesToNotify(reports types.ReportContent, cluster types.ClusterEntry, ruleContent types.RulesMap) (reportsWithIssues types.ReportContent) {
 	reportsWithIssues = make(types.ReportContent, 0, len(reports))
 
 	// TODO(CCXDEV-17172): log the cooldown and notification decisions of the
-	// test org's clusters at info level
+	// test org's clusters at info level, the cooldown ones in one line per
+	// cluster
 	testOrg := isDisabledRulesTestOrg(fmt.Sprint(cluster.OrgID))
+	var rulesInCooldown []string
 
 	for _, r := range reports {
 		ruleName := moduleToRuleName(r.Module)
@@ -560,11 +600,7 @@ func (d *Differ) getReportsWithIssuesToNotify(reports types.ReportContent, clust
 			if !d.ShouldNotify(cluster, r) {
 				NotificationNotSentSameState.Inc()
 				if testOrg {
-					log.Info().
-						Str(clusterAttribute, string(cluster.ClusterName)).
-						Str(ruleAttribute, string(ruleName)).
-						Str(errorKeyAttribute, string(errorKey)).
-						Msg(ruleInCooldownMessage)
+					rulesInCooldown = append(rulesInCooldown, cooldownRuleEntry(ruleName, errorKey))
 				}
 				continue
 			}
@@ -588,6 +624,7 @@ func (d *Differ) getReportsWithIssuesToNotify(reports types.ReportContent, clust
 			reportsWithIssues = append(reportsWithIssues, r)
 		}
 	}
+	logRulesInCooldown(cluster, rulesInCooldown)
 	return
 }
 
@@ -689,7 +726,7 @@ func (d *Differ) produceEntriesToKafka(cluster types.ClusterEntry, ruleContent t
 	// customer has disabled. It is filtered once here so that all the record
 	// writing paths below (same state, sent state and error state) store the
 	// very same filtered report.
-	reportToStore := d.filterDisabledRulesFromReport(cluster, report)
+	reportToStore := d.filterDisabledRulesFromReport(cluster, reportItems, report)
 
 	notificationMsg := generateInstantNotificationMessage(
 		&notificationEventURLs.ClusterDetails,
@@ -699,8 +736,10 @@ func (d *Differ) produceEntriesToKafka(cluster types.ClusterEntry, ruleContent t
 	notifiedAt := types.Timestamp(time.Now())
 
 	// TODO(CCXDEV-17172): log the cooldown and notification decisions of the
-	// test org's clusters at info level
+	// test org's clusters at info level, the cooldown ones in one line per
+	// cluster
 	testOrg := isDisabledRulesTestOrg(fmt.Sprint(cluster.OrgID))
+	var rulesInCooldown []string
 
 	for _, r := range reportItems {
 		module := r.Module
@@ -741,11 +780,7 @@ func (d *Differ) produceEntriesToKafka(cluster types.ClusterEntry, ruleContent t
 		if result > 0 && ruleTagCondition {
 			if !d.ShouldNotify(cluster, r) {
 				if testOrg {
-					log.Info().
-						Str(clusterAttribute, string(cluster.ClusterName)).
-						Str(ruleAttribute, string(ruleName)).
-						Str(errorKeyAttribute, string(errorKey)).
-						Msg(ruleInCooldownMessage)
+					rulesInCooldown = append(rulesInCooldown, cooldownRuleEntry(ruleName, errorKey))
 				}
 				continue
 			}
@@ -769,6 +804,7 @@ func (d *Differ) produceEntriesToKafka(cluster types.ClusterEntry, ruleContent t
 			appendEventToNotificationMessage(notificationPayloadURL, &notificationMsg, description, totalRisk, time.Time(cluster.UpdatedAt).UTC().Format(time.RFC3339Nano))
 		}
 	}
+	logRulesInCooldown(cluster, rulesInCooldown)
 
 	if len(notificationMsg.Events) == 0 {
 		updateNotificationRecordSameState(d.Storage, cluster, reportToStore, notifiedAt, types.NotificationBackendTarget)
@@ -902,7 +938,7 @@ func (d *Differ) processReportsByCluster(config *conf.ConfigStruct, ruleContent 
 			// rules the customer has disabled. ProduceEntriesToServiceLog
 			// neither receives nor returns the report, so the filtering is done
 			// here, right before the record is written.
-			reportToStore := d.filterDisabledRulesFromReport(cluster, report)
+			reportToStore := d.filterDisabledRulesFromReport(cluster, deserialized.Reports, report)
 			timer = TimeOperation("update_notification_record_state_servicelog")
 			updateNotificationRecordState(d.Storage, cluster, reportToStore, newNotifiedIssues, notifiedAt, types.ServiceLogTarget, err)
 			timer()
@@ -1150,30 +1186,19 @@ func (d *Differ) loadDisabledRules() error {
 	log.Info().Int("disabled_rules", len(orgDisabled)).Msg("Loaded org-wide disabled rules from rule_disable")
 
 	// TODO(CCXDEV-17172): temporary, the disabled rules are enforced only for
-	// the test org, and for none when the env variable is not set
+	// the test org, and for none when the env variable is not set. Only the
+	// number of the kept rules is logged, one line per rule is too much for an
+	// org with thousands of them
 	testOrgID := os.Getenv(disabledRulesTestOrgEnvVariableName)
 	for key := range d.ClusterDisabledRules {
 		if key.OrgID != testOrgID {
 			delete(d.ClusterDisabledRules, key)
-			continue
 		}
-		log.Info().
-			Str(organizationIDAttribute, key.OrgID).
-			Str(clusterAttribute, string(key.ClusterID)).
-			Str(ruleAttribute, string(key.RuleID)).
-			Str(errorKeyAttribute, string(key.ErrorKey)).
-			Msg(disabledRuleLoadedMessage)
 	}
 	for key := range d.OrgDisabledRules {
 		if key.OrgID != testOrgID {
 			delete(d.OrgDisabledRules, key)
-			continue
 		}
-		log.Info().
-			Str(organizationIDAttribute, key.OrgID).
-			Str(ruleAttribute, string(key.RuleID)).
-			Str(errorKeyAttribute, string(key.ErrorKey)).
-			Msg(disabledRuleLoadedMessage)
 	}
 	log.Info().
 		Str("test_org_id", testOrgID).
