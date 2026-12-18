@@ -486,4 +486,3 @@ parameters:
 - name: CLOUDWATCH_DEBUG
   value: "false"
   required: true
-
