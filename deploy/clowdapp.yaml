@@ -36,36 +36,8 @@ objects:
               cpu: ${CPU_REQUEST}
               memory: ${MEMORY_REQUEST}
           env:
-          - name: CCX_NOTIFICATION_SERVICE__KAFKA_BROKER__ADDRESSES
-            value: ${KAFKA_BOOTSTRAP_HOST}:${KAFKA_BOOTSTRAP_PORT}
-          - name: CCX_NOTIFICATION_SERVICE__KAFKA_BROKER__TOPIC
-            value: ${OUTGOING_TOPIC}
-          - name: CCX_NOTIFICATION_SERVICE__KAFKA_BROKER__TIMEOUT
-            value: 60s
-          - name: CCX_NOTIFICATION_SERVICE__KAFKA_BROKER__ENABLED
-            value: 'true'
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__ENABLED
-            value: 'false'
-          - name: CCX_NOTIFICATION_SERVICE__KAFKA_BROKER__TOTAL_RISK_THRESHOLD
-            value: "2"
-          - name: CCX_NOTIFICATION_SERVICE__KAFKA_BROKER__LIKELIHOOD_THRESHOLD
-            value: "0"
-          - name: CCX_NOTIFICATION_SERVICE__KAFKA_BROKER__IMPACT_THRESHOLD
-            value: "0"
-          - name: CCX_NOTIFICATION_SERVICE__KAFKA_BROKER__SEVERITY_THRESHOLD
-            value: "0"
-          - name: CCX_NOTIFICATION_SERVICE__KAFKA_BROKER__EVENT_FILTER
-            value: "totalRisk >= totalRiskThreshold"
-          - name: CCX_NOTIFICATION_SERVICE__KAFKA_BROKER__COOLDOWN
-            value: ${NOTIFICATION_RESEND_COOLDOWN_NOTIFICATION_BACKEND}
-          - name: CCX_NOTIFICATION_SERVICE__STORAGE__DB_DRIVER
-            value: postgres
-          - name: CCX_NOTIFICATION_SERVICE__STORAGE__PG_PARAMS
-            value: ${PG_PARAMS}
-          - name: CCX_NOTIFICATION_SERVICE__STORAGE__LOG_SQL_QUERIES
-            value: 'true'
-          - name: CCX_NOTIFICATION_SERVICE__AGGREGATOR_STORAGE__DB_DRIVER
-            value: postgres
+          - name: CCX_NOTIFICATION_SERVICE_CONFIG_FILE
+            value: /data/config.toml
           - name: CCX_NOTIFICATION_SERVICE__AGGREGATOR_STORAGE__PG_HOST
             valueFrom:
               secretKeyRef:
@@ -96,20 +68,8 @@ objects:
                 name: ${AGGREGATOR_DB_SECRET_NAME}
                 key: db.password
                 optional: true
-          - name: CCX_NOTIFICATION_SERVICE__AGGREGATOR_STORAGE__PG_PARAMS
-            value: "${PG_PARAMS}&default_transaction_read_only=on&application_name=ccx-notification-service&connect_timeout=30"
           - name: DISABLED_RULES_TEST_ORG_ID
             value: ${DISABLED_RULES_TEST_ORG_ID}
-          - name: CCX_NOTIFICATION_SERVICE__LOGGING__DEBUG
-            value: 'false'
-          - name: CCX_NOTIFICATION_SERVICE__LOGGING__LOG_LEVEL
-            value: ${LOG_LEVEL}
-          - name: CCX_NOTIFICATION_SERVICE__LOGGING__LOGGING_TO_CLOUD_WATCH_ENABLED
-            value: ${LOGGING_TO_CLOUD_WATCH_ENABLED}
-          - name: CCX_NOTIFICATION_SERVICE__LOGGING__LOGGING_TO_SENTRY_ENABLED
-            value: ${SENTRY_ENABLED}
-          - name: CCX_NOTIFICATION_SERVICE__CLOUDWATCH__DEBUG
-            value: ${CLOUDWATCH_DEBUG}
           - name: CCX_NOTIFICATION_SERVICE__CLOUDWATCH__AWS_REGION
             valueFrom:
               secretKeyRef:
@@ -140,24 +100,6 @@ objects:
                 key: dsn
                 name: ccx-notification-service-dsn
                 optional: true
-          - name: CCX_NOTIFICATION_SERVICE__SENTRY__ENVIRONMENT
-            value: ${ENV_NAME}
-          - name: CCX_NOTIFICATION_SERVICE__DEPENDENCIES__CONTENT_SERVER
-            value: http://ccx-insights-content-service:${CONTENT_SERVICE_PORT}/api/v1/
-          - name: CCX_NOTIFICATION_SERVICE__DEPENDENCIES__CONTENT_ENDPOINT
-            value: content
-          - name: CCX_NOTIFICATION_SERVICE__NOTIFICATIONS__INSIGHTS_ADVISOR_URL
-            value: "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}"
-          - name: CCX_NOTIFICATION_SERVICE__NOTIFICATIONS__CLUSTER_DETAILS_URI
-            value: "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}"
-          - name: CCX_NOTIFICATION_SERVICE__NOTIFICATIONS__RULE_DETAILS_URI
-            value: "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}?first={module}|{error_key}"
-          - name: CCX_NOTIFICATION_SERVICE__METRICS__JOB_NAME
-            value: ccx_notification_service
-          - name: CCX_NOTIFICATION_SERVICE__METRICS__NAMESPACE
-            value: ${METRICS_NAMESPACE}
-          - name: CCX_NOTIFICATION_SERVICE__METRICS__SUBSYSTEM
-            value: notification_backend
           - name: CCX_NOTIFICATION_SERVICE__METRICS__GATEWAY_URL
             valueFrom:
               secretKeyRef:
@@ -170,10 +112,15 @@ objects:
                 key: credentials_b64
                 name: push-gateway-basic-auth
                 optional: true
-          - name: CCX_NOTIFICATION_SERVICE__METRICS__RETRIES
-            value: ${METRICS_PUSH_RETRIES}
-          - name: CCX_NOTIFICATION_SERVICE__METRICS__RETRY_AFTER
-            value: ${METRICS_PUSH_RETRIES_COOLDOWN}
+
+          volumeMounts:
+            - mountPath: /data
+              name: notification-service-config
+          volumes:
+            - name: notification-service-config
+              configMap:
+                name: ccx-notification-service-backend-config-map
+
           command:
             - /bin/sh
             - -c
@@ -196,52 +143,8 @@ objects:
               cpu: ${CPU_REQUEST}
               memory: ${MEMORY_REQUEST}
           env:
-          - name: CCX_NOTIFICATION_SERVICE__KAFKA_BROKER__ENABLED
-            value: 'false'
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__ENABLED
-            value: 'true'
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__CLIENT_ID
-            valueFrom:
-              secretKeyRef:
-                name: ccx-notification-service-auth
-                key: ocmclient_id
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__CREATED_BY
-            value: 'service-account-ccx-notification-service'
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__USERNAME
-            value: 'insights-advisor'
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__CLIENT_SECRET
-            valueFrom:
-              secretKeyRef:
-                name: ccx-notification-service-auth
-                key: ocmclient_secret
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__URL
-            value: ${SERVICE_LOG__URL}
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__TOKEN_URL
-            value: ${SERVICE_LOG__TOKEN_URL}
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__TIMEOUT
-            value: '10s'
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__LIKELIHOOD_THRESHOLD
-            value: "0"
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__IMPACT_THRESHOLD
-            value: "0"
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__SEVERITY_THRESHOLD
-            value: "0"
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__TOTAL_RISK_THRESHOLD
-            value: "0"
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__EVENT_FILTER
-            value: "totalRisk >= totalRiskThreshold"
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__RULE_DETAILS_URI
-            value: "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/recommendations/{module}|{error_key}"
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__COOLDOWN
-            value: ${NOTIFICATION_RESEND_COOLDOWN_SERVICE_LOG}
-          - name: CCX_NOTIFICATION_SERVICE__STORAGE__DB_DRIVER
-            value: postgres
-          - name: CCX_NOTIFICATION_SERVICE__STORAGE__PG_PARAMS
-            value: ${PG_PARAMS}
-          - name: CCX_NOTIFICATION_SERVICE__STORAGE__LOG_SQL_QUERIES
-            value: 'true'
-          - name: CCX_NOTIFICATION_SERVICE__AGGREGATOR_STORAGE__DB_DRIVER
-            value: postgres
+          - name: CCX_NOTIFICATION_SERVICE_CONFIG_FILE
+            value: /data/config.toml
           - name: CCX_NOTIFICATION_SERVICE__AGGREGATOR_STORAGE__PG_HOST
             valueFrom:
               secretKeyRef:
@@ -272,20 +175,8 @@ objects:
                 name: ${AGGREGATOR_DB_SECRET_NAME}
                 key: db.password
                 optional: true
-          - name: CCX_NOTIFICATION_SERVICE__AGGREGATOR_STORAGE__PG_PARAMS
-            value: "${PG_PARAMS}&default_transaction_read_only=on&application_name=ccx-notification-service&connect_timeout=30"
           - name: DISABLED_RULES_TEST_ORG_ID
             value: ${DISABLED_RULES_TEST_ORG_ID}
-          - name: CCX_NOTIFICATION_SERVICE__LOGGING__DEBUG
-            value: 'false'
-          - name: CCX_NOTIFICATION_SERVICE__LOGGING__LOG_LEVEL
-            value: ${LOG_LEVEL}
-          - name: CCX_NOTIFICATION_SERVICE__LOGGING__LOGGING_TO_CLOUD_WATCH_ENABLED
-            value: ${LOGGING_TO_CLOUD_WATCH_ENABLED}
-          - name: CCX_NOTIFICATION_SERVICE__LOGGING__LOGGING_TO_SENTRY_ENABLED
-            value: ${SENTRY_ENABLED}
-          - name: CCX_NOTIFICATION_SERVICE__CLOUDWATCH__DEBUG
-            value: ${CLOUDWATCH_DEBUG}
           - name: CCX_NOTIFICATION_SERVICE__CLOUDWATCH__AWS_REGION
             valueFrom:
               secretKeyRef:
@@ -316,28 +207,6 @@ objects:
                 key: dsn
                 name: ccx-notification-service-dsn
                 optional: true
-          - name: CCX_NOTIFICATION_SERVICE__SENTRY__ENVIRONMENT
-            value: ${ENV_NAME}
-          - name: CCX_NOTIFICATION_SERVICE__DEPENDENCIES__CONTENT_SERVER
-            value: http://ccx-insights-content-service:${CONTENT_SERVICE_PORT}/api/v1/
-          - name: CCX_NOTIFICATION_SERVICE__DEPENDENCIES__CONTENT_ENDPOINT
-            value: content
-          - name: CCX_NOTIFICATION_SERVICE__DEPENDENCIES__TEMPLATE_RENDERER_SERVER
-            value: ${TEMPLATE_RENDERER_SERVER}
-          - name: CCX_NOTIFICATION_SERVICE__DEPENDENCIES__TEMPLATE_RENDERER_ENDPOINT
-            value: "v1/rendered_reports"
-          - name: CCX_NOTIFICATION_SERVICE__NOTIFICATIONS__INSIGHTS_ADVISOR_URL
-            value: "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}"
-          - name: CCX_NOTIFICATION_SERVICE__NOTIFICATIONS__CLUSTER_DETAILS_URI
-            value: "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}"
-          - name: CCX_NOTIFICATION_SERVICE__NOTIFICATIONS__RULE_DETAILS_URI
-            value: "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}?first={module}|{error_key}"
-          - name: CCX_NOTIFICATION_SERVICE__METRICS__JOB_NAME
-            value: ccx_notification_service
-          - name: CCX_NOTIFICATION_SERVICE__METRICS__NAMESPACE
-            value: ${METRICS_NAMESPACE}
-          - name: CCX_NOTIFICATION_SERVICE__METRICS__SUBSYSTEM
-            value: service_log
           - name: CCX_NOTIFICATION_SERVICE__METRICS__GATEWAY_URL
             valueFrom:
               secretKeyRef:
@@ -350,14 +219,26 @@ objects:
                 key: credentials_b64
                 name: push-gateway-basic-auth
                 optional: true
-          - name: CCX_NOTIFICATION_SERVICE__METRICS__RETRIES
-            value: ${METRICS_PUSH_RETRIES}
-          - name: CCX_NOTIFICATION_SERVICE__METRICS__RETRY_AFTER
-            value: ${METRICS_PUSH_RETRIES_COOLDOWN}
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__TAG_FILTER_ENABLED
-            value: 'true'
-          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__TAGS
-            value: 'osd_customer'
+
+          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__CLIENT_ID
+            valueFrom:
+              secretKeyRef:
+                name: ccx-notification-service-auth
+                key: ocmclient_id
+          - name: CCX_NOTIFICATION_SERVICE__SERVICE_LOG__CLIENT_SECRET
+            valueFrom:
+              secretKeyRef:
+                name: ccx-notification-service-auth
+                key: ocmclient_secret
+
+          volumeMounts:
+            - mountPath: /data
+              name: notification-service-config
+          volumes:
+            - name: notification-service-config
+              configMap:
+                name: ccx-notification-service-service-log-config-map
+
           command:
             - /bin/sh
             - -c
@@ -367,6 +248,144 @@ objects:
       - topicName: ${OUTGOING_TOPIC}
         partitions: 3
         replicas: 3
+
+- kind: ConfigMap
+  apiVersion: v1
+  metadata:
+    name: ccx-notification-service-backend-config-map
+    labels:
+      app: ccx-notification-service
+  data:
+    config.toml: |-
+      [logging]
+      debug = false
+      log_level = "${LOG_LEVEL}"
+      logging_to_cloud_watch_enabled = ${LOGGING_TO_CLOUD_WATCH_ENABLED}
+      logging_to_sentry_enabled = ${SENTRY_ENABLED}
+
+      [sentry]
+      dsn = ""
+      environment = "${ENV_NAME}"
+
+      [kafka_broker]
+      enabled = true
+      addresses = "${KAFKA_BOOTSTRAP_HOST}:${KAFKA_BOOTSTRAP_PORT}"
+      topic = "${OUTGOING_TOPIC}"
+      timeout = "60s"
+      likelihood_threshold = 0
+      impact_threshold = 0
+      severity_threshold = 0
+      total_risk_threshold = 2
+      event_filter = "totalRisk >= totalRiskThreshold"
+      cooldown = "${NOTIFICATION_RESEND_COOLDOWN_NOTIFICATION_BACKEND}"
+
+      [service_log]
+      enabled = false
+
+      [storage]
+      db_driver = "postgres"
+      pg_params = "${PG_PARAMS}"
+      log_sql_queries = true
+
+      [aggregator_storage]
+      db_driver = "postgres"
+      pg_params = "${PG_PARAMS}&default_transaction_read_only=on&application_name=ccx-notification-service&connect_timeout=30"
+      log_sql_queries = true
+
+      [dependencies]
+      content_server = "http://ccx-insights-content-service:${CONTENT_SERVICE_PORT}/api/v1/"
+      content_endpoint = "content"
+
+      [notifications]
+      insights_advisor_url = "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}"
+      cluster_details_uri = "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}"
+      rule_details_uri = "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}?first={module}|{error_key}"
+
+      [metrics]
+      job_name = "ccx_notification_service"
+      namespace = "${METRICS_NAMESPACE}"
+      subsystem = "notification_backend"
+      retries = ${METRICS_PUSH_RETRIES}
+      retry_after = "${METRICS_PUSH_RETRIES_COOLDOWN}"
+
+      [cleaner]
+      max_age = "${CLEANUP_MAX_AGE}"
+
+      [cloudwatch]
+      debug = ${CLOUDWATCH_DEBUG}
+
+
+- kind: ConfigMap
+  apiVersion: v1
+  metadata:
+    name: ccx-notification-service-service-log-config-map
+    labels:
+      app: ccx-notification-service
+  data:
+    config.toml: |-
+      [logging]
+      debug = false
+      log_level = "${LOG_LEVEL}"
+      logging_to_cloud_watch_enabled = ${LOGGING_TO_CLOUD_WATCH_ENABLED}
+      logging_to_sentry_enabled = ${SENTRY_ENABLED}
+
+      [sentry]
+      dsn = ""
+      environment = "${ENV_NAME}"
+
+      [kafka_broker]
+      enabled = false
+
+      [service_log]
+      enabled = true
+      created_by = "service-account-ccx-notification-service"
+      username = "insights-advisor"
+      url = "${SERVICE_LOG__URL}"
+      token_url = "${SERVICE_LOG__TOKEN_URL}"
+      timeout = "10s"
+      likelihood_threshold = 0
+      impact_threshold = 0
+      severity_threshold = 0
+      total_risk_threshold = 0
+      event_filter = "totalRisk >= totalRiskThreshold"
+      rule_details_uri = "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/recommendations/{module}|{error_key}"
+      cooldown = "${NOTIFICATION_RESEND_COOLDOWN_SERVICE_LOG}"
+      tag_filter_enabled = true
+      tags = ["osd_customer"]
+
+      [storage]
+      db_driver = "postgres"
+      pg_params = "${PG_PARAMS}"
+      log_sql_queries = true
+
+      [aggregator_storage]
+      db_driver = "postgres"
+      pg_params = "${PG_PARAMS}&default_transaction_read_only=on&application_name=ccx-notification-service&connect_timeout=30"
+      log_sql_queries = true
+
+      [dependencies]
+      content_server = "http://ccx-insights-content-service:${CONTENT_SERVICE_PORT}/api/v1/"
+      content_endpoint = "content"
+      template_renderer_server = "${TEMPLATE_RENDERER_SERVER}"
+      template_renderer_endpoint = "v1/rendered_reports"
+
+      [notifications]
+      insights_advisor_url = "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}"
+      cluster_details_uri = "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}"
+      rule_details_uri = "https://${PLATFORM_UI_HOSTNAME}/openshift/insights/advisor/clusters/{cluster_id}?first={module}|{error_key}"
+
+      [metrics]
+      job_name = "ccx_notification_service"
+      namespace = "${METRICS_NAMESPACE}"
+      subsystem = "service_log"
+      retries = ${METRICS_PUSH_RETRIES}
+      retry_after = "${METRICS_PUSH_RETRIES_COOLDOWN}"
+
+      [cleaner]
+      max_age = "${CLEANUP_MAX_AGE}"
+
+      [cloudwatch]
+      debug = ${CLOUDWATCH_DEBUG}
 
 
 parameters:
@@ -467,3 +486,4 @@ parameters:
 - name: CLOUDWATCH_DEBUG
   value: "false"
   required: true
+
