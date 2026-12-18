@@ -26,8 +26,8 @@ RUN umask 0022 && \
 
 FROM registry.access.redhat.com/ubi9/ubi-micro:latest
 
+# deployed config is mounted from ClowdApp ConfigMap
 COPY --from=builder /opt/app-root/src/ccx-notification-service .
-COPY --from=builder /opt/app-root/src/config.toml .
 
 # copy the certificates from builder image
 COPY --from=builder /etc/ssl /etc/ssl
